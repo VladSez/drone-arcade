@@ -286,6 +286,29 @@ test('hounds find a way around cover from every landing', () => {
 	}
 })
 
+test('a flanking hound clears the corner of a crate and reaches the player', () => {
+	const run = arena()
+	run.player.set(0.8, 1.66, -7)
+	place(run, 'hound', 7, 9.5)
+	advance(run, 6)
+	assert.ok(run.health < 100)
+})
+
+test('a hound that misses a leap against a crate stays clear and attacks again', () => {
+	const run = arena()
+	run.player.set(4, 1.66, 7.5)
+	const hound = place(run, 'hound', 4, 10.83)
+	const crate = OBSTACLES[1]
+	for (let i = 0; i < 200; i++) {
+		if (hound.state === 'leap') movePlayer(run, new Vector3(0.0385, 0, 0))
+		update(run, 0.01)
+		assert.ok(crate.distanceToPoint(hound.position) >= 0.36)
+	}
+	assert.equal(run.health, 100)
+	advance(run, 2)
+	assert.ok(run.health < 100)
+})
+
 test('a hound bites a still player, misses a sidestep and dies to one shell', () => {
 	const still = arena()
 	place(still, 'hound', 0, 2)

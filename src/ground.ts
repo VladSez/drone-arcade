@@ -193,11 +193,18 @@ function advanceHound(run: Run, hound: Hound, dt: number) {
 	}
 	if (hound.state === 'chase') {
 		const open = openGround(hound.position, run.player)
-		heading(hound.position, run.player, step)
+		if (open) step.copy(towards).normalize()
+		else heading(hound.position, run.player, step)
 		if (open && distance > 4) {
 			// Approach on a curve so a pair cannot be hit with one lazy shot.
 			const drift = hound.flank * Math.min(0.75, (distance - 4) * 0.11)
-			step.set(step.x + step.z * drift, 0, step.z - step.x * drift).normalize()
+			const flank = offset
+				.set(step.x + step.z * drift, 0, step.z - step.x * drift)
+				.normalize()
+			// Look a metre ahead so flanking cannot send us back behind a corner.
+			const ahead = hound.position.clone().add(flank)
+			if (openGround(hound.position, ahead) && openGround(ahead, run.player))
+				step.copy(flank)
 		}
 		turn(hound, step, dt * 9)
 		walk(run, hound, 5.3 * rate, dt, step.x, step.z)
@@ -230,7 +237,7 @@ function advanceHound(run: Run, hound: Hound, dt: number) {
 	}
 	const flight = 0.5
 	const t = Math.min(1, hound.timer / flight)
-	slide(hound.position, hound.leap.x * dt, hound.leap.z * dt, 0.3)
+	slide(hound.position, hound.leap.x * dt, hound.leap.z * dt)
 	hound.position.y = 4 * 0.62 * t * (1 - t)
 	if (!hound.bitten && distance < 0.78) {
 		hound.bitten = true
