@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { glow } from './models.ts'
+import { makeBrass } from './rifles.ts'
 import { texture } from './materials.ts'
 import type { Run } from './simulation.ts'
 
@@ -34,8 +35,9 @@ export function makeDischarge(scene: T.Scene, gun: T.Group, hull: T.Group) {
 			}`,
 		}),
 	)
-	const cases = Array.from({ length: 6 }, () => ({
-		mesh: hull.clone(),
+	const brass = makeBrass()
+	const cases = Array.from({ length: 12 }, () => ({
+		mesh: new T.Group().add(hull.clone(), brass.clone()),
 		velocity: new T.Vector3(),
 	}))
 	for (const spent of cases) {
@@ -46,6 +48,7 @@ export function makeDischarge(scene: T.Scene, gun: T.Group, hull: T.Group) {
 	let shots = 0
 	let lastCycle = 0
 	let firedAt = -10
+	let shell = true
 	const muzzle = new T.Vector3()
 	const drift = new T.Vector3()
 	function update(run: Run, camera: T.Camera, dt: number) {
@@ -57,7 +60,8 @@ export function makeDischarge(scene: T.Scene, gun: T.Group, hull: T.Group) {
 		if (run.shots > shots) {
 			shots = run.shots
 			firedAt = run.time
-			gun.localToWorld(muzzle.set(0, 0.023, -0.86))
+			shell = run.weapon === 'shotgun'
+			gun.localToWorld(muzzle.set(0, shell ? 0.023 : 0, -0.86))
 			camera.getWorldDirection(drift).multiplyScalar(0.69)
 			drift.y += 0.49
 			core.position.copy(muzzle)
@@ -65,8 +69,8 @@ export function makeDischarge(scene: T.Scene, gun: T.Group, hull: T.Group) {
 			lamp.position.copy(muzzle)
 		}
 		const age = run.time - firedAt
-		core.visible = flash.visible = age < 0.066
-		lamp.intensity = 55 * Math.exp(-age * 39)
+		core.visible = flash.visible = age < (shell ? 0.066 : 0.03)
+		lamp.intensity = (shell ? 55 : 22) * Math.exp(-age * 39)
 		smoke.visible = age < 1
 		if (smoke.visible) {
 			smoke.position.copy(muzzle).addScaledVector(drift, age)
@@ -74,10 +78,12 @@ export function makeDischarge(scene: T.Scene, gun: T.Group, hull: T.Group) {
 			smoke.scale.setScalar(0.23 + Math.sqrt(age) * 0.93)
 			smoke.material.uniforms.age.value = age
 		}
-		if (shots > lastCycle && age > 0.31) {
+		if (shots > lastCycle && age >= (shell ? 0.31 : 0)) {
 			lastCycle = shots
 			const spent = cases[shots % cases.length]
 			spent.mesh.visible = true
+			spent.mesh.children[0].visible = shell
+			spent.mesh.children[1].visible = !shell
 			gun.localToWorld(spent.mesh.position.set(0.056, 0.026, -0.07))
 			spent.velocity.set(1.95, 1.22, -0.86).applyQuaternion(camera.quaternion)
 		}

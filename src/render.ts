@@ -5,16 +5,31 @@ import { makeDischarge } from './discharge.ts'
 import { makeDrone } from './drone.ts'
 import { makeGore } from './gore.ts'
 import { type Robot, laser, robots, trace } from './ground.ts'
+import { REST, reloadPose } from './handling.ts'
 import { makeHound } from './hound.ts'
 import { glow } from './models.ts'
 import { makeSentinel } from './sentinel.ts'
+import { makeRifle } from './rifles.ts'
 import { makeShotgun } from './shotgun.ts'
 import { makeOptics } from './optics.ts'
 import { finishTextures } from './materials.ts'
-import { type Run, LOAD_TIME, MAX_DRONES } from './simulation.ts'
+import {
+	type Run,
+	WEAPONS,
+	RIFLES,
+	MAX_DRONES,
+	availableRifles,
+	reloadTime,
+} from './simulation.ts'
 
 /** Reports how much is ready, from 0 to 1, and lets the page repaint. */
 type Progress = (share: number) => Promise<void>
+
+function place(part: T.Object3D, pose: readonly number[]) {
+	const [x, y, z, pitch, yaw, roll] = pose
+	part.position.set(x, y, z)
+	part.rotation.set(pitch, yaw, roll)
+}
 
 export async function makeView(
 	canvas: HTMLCanvasElement,
@@ -77,8 +92,17 @@ export async function makeView(
 	scene.add(eyeLight)
 	const foreground = new T.Scene()
 	const sightCamera = new T.PerspectiveCamera(58, 1, 0.01, 4)
-	const { gun, pump, shells, hull } = makeShotgun()
-	const discharge = makeDischarge(scene, gun, hull)
+	const gun = new T.Group()
+	const shotgun = makeShotgun()
+	const rifles = { m4: makeRifle('m4'), ak47: makeRifle('ak47') }
+	gun.add(shotgun.gun)
+	for (const { weapon, position } of RIFLES) {
+		const { gun: model, pickup } = rifles[weapon]
+		gun.add(model)
+		pickup.position.copy(position)
+		scene.add(pickup)
+	}
+	const discharge = makeDischarge(scene, gun, shotgun.hull)
 	const grip = new T.Group()
 	grip.add(gun)
 	const rim = depot.sun.clone()
@@ -351,24 +375,62 @@ export async function makeView(
 		})
 		drawRobots(run, dt)
 		blast.update(dt, camera)
-		const shot = 0.78 - run.cooldown
-		const kick = Math.exp(-shot * 15) * run.cooldown
-		const loading = Math.sin((run.reload / LOAD_TIME) * Math.PI)
+		const weapon = WEAPONS[run.weapon]
+		const shot = run.time - run.lastShot
+		const kick =
+			run.weapon === 'shotgun'
+				? Math.exp(-shot * 15) * run.cooldown
+				: Math.exp(-shot * 18) * 0.055 * weapon.kick
+		const loading =
+			run.weapon === 'shotgun'
+				? Math.sin((run.reload / weapon.loadTime) * Math.PI)
+				: 0
+		const held = [0, 0, 0, 0, 0, 0]
+		const available = availableRifles(run)
+		shotgun.gun.visible = run.weapon === 'shotgun'
+		for (const { weapon } of RIFLES) {
+			const model = rifles[weapon]
+			model.pickup.visible = available.some((rifle) => rifle.weapon === weapon)
+			model.gun.visible = run.weapon === weapon
+			if (!model.gun.visible) continue
+			const { mag, hand, action } = model
+			// Each shot throws the bolt back and returns it before the next.
+			let bolt = Math.max(0, 1 - Math.abs(shot / 0.035 - 1))
+			place(mag, held)
+			place(hand, REST)
+			if (run.reload) {
+				const elapsed = reloadTime(run) - run.reload
+				const empty = !run.ammo[weapon].loaded
+				const pose = reloadPose(weapon, elapsed, empty)
+				bolt = pose.bolt
+				place(mag, pose.mag)
+				place(hand, pose.hand)
+				pose.gun.forEach((value, i) => (held[i] = value))
+				if (pose.holding) {
+					// The palm stays on the magazine, whichever way it turns.
+					mag.updateMatrix()
+					hand.position.applyMatrix4(mag.matrix)
+					hand.quaternion.premultiply(mag.quaternion)
+				}
+			}
+			action.position.z = weapon === 'ak47' ? 0.1 * bolt : 0
+		}
 		gun.position.set(
-			(0.18 + Math.sin(stride) * 0.007) * (1 - aim),
+			(0.18 + Math.sin(stride) * 0.007) * (1 - aim) + held[0],
 			-0.207 +
 				aim * 0.115 -
 				loading * 0.057 +
+				held[1] +
 				Math.cos(stride * 2) * 0.004 * (1 - aim),
-			-0.46 + kick * 0.1 + aim * 0.052,
+			-0.46 + kick * 0.1 + aim * 0.052 + held[2],
 		)
 		gun.position.y -= drop * 0.42
 		gun.rotation.set(
-			0.045 * (1 - aim) + kick * 0.24,
-			0.149 * (1 - aim),
-			-loading * 0.68 - 0.068 * (1 - aim),
+			0.045 * (1 - aim) + kick * 0.24 + held[3],
+			0.149 * (1 - aim) + held[4],
+			-loading * 0.68 + held[5] - 0.068 * (1 - aim),
 		)
-		pump.position.z =
+		shotgun.pump.position.z =
 			0.119 * Math.sin(Math.PI * T.MathUtils.clamp((shot - 0.24) / 0.38, 0, 1))
 		grip.position.copy(camera.position)
 		grip.quaternion.copy(camera.quaternion)
@@ -376,7 +438,9 @@ export async function makeView(
 		sightCamera.quaternion.copy(camera.quaternion)
 		flashLight.position.copy(gun.position)
 		flashLight.position.z -= 0.89
-		shells.forEach((shell, i) => (shell.visible = i < run.reserve))
+		shotgun.shells.forEach(
+			(shell, i) => (shell.visible = i < run.ammo.shotgun.reserve),
+		)
 		flashLight.intensity = discharge(run, camera, dt) ? 1.8 : 0
 		gore.update(dt, run.health, run.time)
 		renderer.setRenderTarget(optics.target)

@@ -1,11 +1,11 @@
 import '../src/style.css'
 import { makeView } from '../src/render.ts'
-import { startRun, update } from '../src/simulation.ts'
+import { reloadTime, startRun, update } from '../src/simulation.ts'
 
 const canvas = document.querySelector('canvas')
 if (!canvas) throw new Error('Missing canvas')
 const { camera, draw, explode, wound } = await makeView(canvas)
-const run = startRun('Normal')
+export const run = startRun('Normal')
 update(run, 0.01)
 run.time = 1.6
 const drone = run.drones[0]
@@ -13,6 +13,15 @@ drone.position.set(-0.74, 2.01, 10.45)
 drone.phase = -2.2
 const query = new URLSearchParams(location.search)
 const view = query.get('view')
+const weapon = query.get('weapon')
+if (weapon === 'm4' || weapon === 'ak47') {
+	run.weapon = weapon
+	run.ammo[weapon].owned = true
+	// Freeze a reload this many seconds in, for example ?weapon=m4&reload=0.6
+	const elapsed = Number(query.get('reload') ?? 0)
+	run.ammo[weapon].loaded = query.has('empty') ? 0 : 12
+	if (elapsed) run.reload = Math.max(0.001, reloadTime(run) - elapsed)
+}
 const moment = Number(query.get('t') ?? 0.12)
 if (view === 'aim') drone.position.set(0.9, 2.1, 8.5)
 if (view === 'bay') {
@@ -44,7 +53,8 @@ if (view === 'blast' || view === 'wound' || view === 'death') {
 	}
 	advance(moment)
 }
-function render() {
+/** Exported so a review script can re-pose the scene without reloading it. */
+export function render() {
 	draw(
 		run,
 		moment && /blast|wound|death/.test(view ?? '') ? 0 : 1,

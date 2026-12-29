@@ -5,7 +5,8 @@ import {
 	CACHE,
 	EXIT,
 	GATE_TIME,
-	LOAD_TIME,
+	RIFLES,
+	WEAPONS,
 	SWITCHES,
 	SPRINT_SPEED,
 	fire,
@@ -14,6 +15,7 @@ import {
 	movePlayer,
 	reload,
 	startRun,
+	takeRifle,
 	update,
 	type Run,
 } from '../src/simulation.ts'
@@ -34,9 +36,9 @@ test('a centered blast drops a drone, costs one shell and requires cycling', () 
 	assert.ok(fire(run, direction, true)?.some((impact) => impact.hit))
 	assert.equal(run.kills, 1)
 	assert.equal(run.downed.drone, 1)
-	assert.equal(run.shells, 4)
+	assert.equal(run.ammo.shotgun.loaded, 4)
 	assert.equal(fire(run, direction, false), undefined)
-	assert.equal(run.shells, 4)
+	assert.equal(run.ammo.shotgun.loaded, 4)
 })
 
 test('a shell counts as one hit however many pellets land, and a miss as none', () => {
@@ -53,20 +55,20 @@ test('a shell counts as one hit however many pellets land, and a miss as none', 
 
 test('shooting interrupts a single-shell reload without losing reserve shells', () => {
 	const run = startRun('Normal')
-	run.shells = 0
-	run.reserve = 2
+	run.ammo.shotgun.loaded = 0
+	run.ammo.shotgun.reserve = 2
 	assert.equal(fire(run, forward, false), undefined)
 	assert.ok(reload(run))
-	advance(run, LOAD_TIME + 0.1)
-	assert.equal(run.shells, 1)
-	assert.equal(run.reserve, 1)
+	advance(run, WEAPONS.shotgun.loadTime + 0.1)
+	assert.equal(run.ammo.shotgun.loaded, 1)
+	assert.equal(run.ammo.shotgun.reserve, 1)
 	fire(run, forward, false)
 	assert.equal(run.reload, 0)
 	advance(run, 1)
 	reload(run)
 	advance(run, 1)
-	assert.equal(run.shells, 1)
-	assert.equal(run.reserve, 0)
+	assert.equal(run.ammo.shotgun.loaded, 1)
+	assert.equal(run.ammo.shotgun.reserve, 0)
 	assert.equal(reload(run), false)
 })
 
@@ -74,7 +76,7 @@ test('ammo cases are single-use', () => {
 	const run = startRun('Normal')
 	run.player.copy(CACHE[0])
 	advance(run, 1)
-	assert.equal(run.reserve, 11)
+	assert.equal(run.ammo.shotgun.reserve, 11)
 })
 
 test('health is low once another drone hit would be fatal', () => {
@@ -95,11 +97,17 @@ test('health is low once another drone hit would be fatal', () => {
 test('ammo is low at three shells, counting loaded and spare', () => {
 	const run = startRun('Normal')
 	assert.equal(lowAmmo(run), false)
-	run.shells = 1
-	run.reserve = 3
+	run.ammo.shotgun.loaded = 1
+	run.ammo.shotgun.reserve = 3
 	assert.equal(lowAmmo(run), false)
-	run.reserve = 2
+	run.ammo.shotgun.reserve = 2
 	assert.equal(lowAmmo(run), true)
+	// A full rifle in hand is not low, even while shells are.
+	run.powered.fill(true)
+	run.player.copy(RIFLES[0].position)
+	assert.ok(takeRifle(run))
+	assert.equal(lowAmmo(run), false)
+	assert.equal(lowAmmo(run, 'shotgun'), true)
 })
 
 test('crates stop the player, pellets and diving drones', () => {
@@ -173,8 +181,8 @@ test('reload pressed while cycling the pump starts as soon as it closes', () => 
 	advance(run, 0.5)
 	assert.equal(run.reload, 0)
 	advance(run, 1)
-	assert.equal(run.shells, 5)
-	assert.equal(run.reserve, 6)
+	assert.equal(run.ammo.shotgun.loaded, 5)
+	assert.equal(run.ammo.shotgun.reserve, 6)
 })
 
 test('waves build from drones to hounds, then add a sentinel after a switch', () => {
@@ -236,7 +244,7 @@ test('clearing a pair of drones allows time to cycle and earns a shell', () => {
 	advance(run, 0.8)
 	fire(run, second.position.clone().sub(run.player).normalize(), true)
 	assert.equal(run.drones.length, 0)
-	assert.equal(run.reserve, 8)
+	assert.equal(run.ammo.shotgun.reserve, 8)
 })
 
 test('shooting only one of a pair earns no spare shell', () => {
@@ -248,7 +256,7 @@ test('shooting only one of a pair earns no spare shell', () => {
 	advance(run, 5.8)
 	assert.equal(run.drones.length, 0)
 	assert.equal(run.kills, 1)
-	assert.equal(run.reserve, 7)
+	assert.equal(run.ammo.shotgun.reserve, 7)
 })
 
 test('steady strafing gets intercepted, but reversing after launch evades the dive', () => {
@@ -374,10 +382,10 @@ test('a sentinel takes three body shots or one close headshot and drops shells',
 	}
 	assert.equal(body.kills, 1)
 	assert.deepEqual([body.downed.sentinel, body.hits], [1, 3])
-	const reserve = body.reserve
+	const reserve = body.ammo.shotgun.reserve
 	body.player.set(0, 1.66, 5.5)
 	advance(body, 0.02)
-	assert.equal(body.reserve, reserve + 4)
+	assert.equal(body.ammo.shotgun.reserve, reserve + 4)
 
 	const head = arena()
 	shootAt(head, place(head, 'sentinel', 0, 6.5), 1.74)

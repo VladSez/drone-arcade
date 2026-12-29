@@ -521,6 +521,17 @@ strong {
 	color: #ffffffad;
 	border-color: #fff8;
 }
+#slots {
+	bottom: calc(5% + 6.4em);
+	right: 3.6%;
+	white-space: pre;
+	color: #ffda98;
+	font-size: 0.87em;
+}
+#markers span.rifle {
+	color: #ffda98;
+	border-color: #ffba52;
+}
 #markers span.exit {
 	color: #77ffc2;
 	border-color: #33ffa1;

@@ -10,6 +10,17 @@ Use a text-to-sound-effects generator, not a chat, speech or music model.
 - Export WAV if you can, otherwise the highest quality MP3. Save the files in this `sounds/` folder under the names given.
 - Reject takes with music, voices, a slow fade in, or silence before the hit.
 
+## Player rifles
+
+The game plays one short WAV per shot, with small pitch variations. The reload cues play softly as the old magazine comes free, then in full as the new one seats. Working the bolt of an empty rifle uses `shotgun-pump`. The following descriptions summarize the Sound recordings used for these edits.
+
+| File              | Sound                                                              |
+| ----------------- | ------------------------------------------------------------------ |
+| `m4-shot.wav`     | Sharp carbine crack, metallic cycling click and a short depot echo |
+| `ak47-shot.wav`   | Heavier rifle bark with metallic clatter and a fast decay          |
+| `m4-reload.wav`   | Light polymer magazine clicks into place, close and dry            |
+| `ak47-reload.wav` | Steel magazine locks into place with a heavy double clack          |
+
 ## Do these first
 
 ### `shotgun-shot` · 3 s · 3 variants
