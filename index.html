@@ -162,13 +162,75 @@
 			</dl>
 			<form method="dialog"><button>Back</button></form>
 		</dialog>
+		<section id="briefing" aria-labelledby="goal" hidden>
+			<div class="pin">1 &nbsp;Power box A</div>
+			<div class="pin">1 &nbsp;Power box B</div>
+			<div class="pin exit">3 &nbsp;Gate 07</div>
+			<header>
+				<h1 id="goal">Get out of Depot 07</h1>
+				<p>
+					Machines are hunting you. Restore the power and escape through the
+					gate.
+				</p>
+			</header>
+			<div class="orders">
+				<ol>
+					<li>
+						<h2>Restore power</h2>
+						<p>
+							Go to boxes A and B. Stand close and hold E at each one. Each
+							unlocks a rifle.
+						</p>
+					</li>
+					<li>
+						<h2>Stay alive for 22 seconds</h2>
+						<p>The gate opens slowly. Keep moving and use crates as cover.</p>
+					</li>
+					<li>
+						<h2>Reach gate 07</h2>
+						<p>Run to the green exit sign at the far end of the depot.</p>
+					</li>
+				</ol>
+				<div class="ready">
+					<ul>
+						<li>
+							<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span
+							>Move
+						</li>
+						<li><kbd>Shift</kbd>Sprint</li>
+						<li><kbd>Mouse</kbd>Look</li>
+						<li><kbd>Left click</kbd>Fire</li>
+						<li><kbd>Right click</kbd>Aim</li>
+						<li><kbd>R</kbd>Reload</li>
+						<li><kbd>E</kbd>Hold for power</li>
+					</ul>
+					<button id="go">Start run</button>
+				</div>
+			</div>
+		</section>
 		<section id="hud" hidden>
-			<div id="mission"></div>
+			<div id="mission">
+				<div>Restore power <span id="restored"></span> / 2</div>
+				<div>Survive <span id="countdown"></span> seconds</div>
+				<div>Reach gate 07</div>
+			</div>
 			<div id="wave"></div>
 			<div id="markers"></div>
 			<div id="threat"></div>
 			<div id="reticle"></div>
-			<div id="prompt"></div>
+			<div id="prompt"><span id="hint"></span> <kbd id="hint-key">E</kbd></div>
+			<div id="death" hidden>
+				<strong>You died</strong>
+				<span id="killer"></span>
+			</div>
+			<div id="alerts">
+				<div id="health-alert" class="alert">
+					<strong>Low health</strong>
+				</div>
+				<div id="ammo-alert" class="alert">
+					<strong id="ammo-title"></strong>
+				</div>
+			</div>
 			<div id="vitals">HP <strong id="health"></strong></div>
 			<div id="slots"></div>
 			<div id="ammo">

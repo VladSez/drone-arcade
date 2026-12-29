@@ -31,6 +31,7 @@ export function distanceToCover(ray: Ray) {
 	return distance
 }
 
+const ROBOT_RADIUS = 0.36
 const probe = new Vector3()
 function blocked(x: number, z: number, margin: number) {
 	if (Math.abs(x) > 11.4 || Math.abs(z) > 17.4) return true
@@ -39,10 +40,9 @@ function blocked(x: number, z: number, margin: number) {
 }
 
 /** Walk along the floor, sliding past anything in the way. */
-export function slide(position: Vector3, x: number, z: number, margin = 0.36) {
-	const free = !blocked(position.x, position.z, margin)
-	if (!free || !blocked(position.x + x, position.z, margin)) position.x += x
-	if (!free || !blocked(position.x, position.z + z, margin)) position.z += z
+export function slide(position: Vector3, x: number, z: number) {
+	if (!blocked(position.x + x, position.z, ROBOT_RADIUS)) position.x += x
+	if (!blocked(position.x, position.z + z, ROBOT_RADIUS)) position.z += z
 }
 
 /** True when a robot can run straight to a point without clipping a crate. */

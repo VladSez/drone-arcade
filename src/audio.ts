@@ -109,7 +109,7 @@ const loops = new Map<
 function loop(
 	name: string,
 	volume: number,
-	{ pan = 0, rate = 1, fade = 0.08 } = {},
+	{ pan = 0, rate = 1, fade = 0.08, drive = 0 } = {},
 ) {
 	const take = takes.get(name)?.[0]
 	if (!context || !take) return false
@@ -121,25 +121,39 @@ function loop(
 		const gain = context.createGain()
 		gain.gain.value = 0
 		const panner = context.createStereoPanner()
-		source.connect(gain).connect(panner).connect(output)
+		if (drive) {
+			const shaper = context.createWaveShaper()
+			shaper.curve = Float32Array.from({ length: 1025 }, (_, i) =>
+				Math.tanh(drive * (i / 512 - 1)),
+			)
+			source.connect(shaper).connect(gain)
+		} else source.connect(gain)
+		gain.connect(panner).connect(output)
 		source.start()
 		playing = { source, gain, panner }
 		loops.set(name, playing)
 	}
 	const now = context.currentTime
-	const target = volume * (levels.get(take) ?? 1)
+	// Overdrive already evens out the volume.
+	const target = volume * (drive ? 1 : (levels.get(take) ?? 1))
 	playing.gain.gain.setTargetAtTime(target, now, fade)
 	playing.panner.pan.setTargetAtTime(pan, now, 0.05)
 	playing.source.playbackRate.setTargetAtTime(rate, now, 0.05)
 	return true
 }
 
-/** The score stays at the same level through reload breaks and fades on death. */
-export function surroundings(health: number) {
-	const alive = health > 0
+/**
+ * The score stays at the same level through reload breaks and fades on death.
+ * With low health it drops back behind a racing heartbeat.
+ */
+export function surroundings(alive: boolean, hurt: boolean) {
 	loop('depot-loop', 0.3)
-	loop('combat-loop', alive ? 0.9 : 0, { fade: alive ? 0.1 : 0.4 })
-	loop('heartbeat-loop', alive && health < 40 ? 0.28 : 0)
+	loop('combat-loop', !alive ? 0 : hurt ? 0.4 : 0.9, {
+		fade: alive && !hurt ? 0.1 : 0.4,
+	})
+	// The beat is nearly all deep bass. Overdrive adds overtones that laptop
+	// speakers can play.
+	loop('heartbeat-loop', alive && hurt ? 0.8 : 0, { rate: 1.15, drive: 6 })
 }
 
 let lever: { source: AudioBufferSourceNode; gain: GainNode } | undefined

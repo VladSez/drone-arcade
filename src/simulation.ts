@@ -6,7 +6,9 @@ import {
 	drop,
 	robots,
 	strike,
+	type Enemy,
 	type Hound,
+	hurt,
 	type Robot,
 	type RobotEvent,
 	type Sentinel,
@@ -78,7 +80,8 @@ export const SWITCHES = [
 	new Vector3(-11.4, 1.45, -8),
 	new Vector3(11.4, 1.45, 0),
 ]
-export const CACHE = [new Vector3(-6, 1, 9.5), new Vector3(6, 1, -4.5)]
+// Keep the cases and their markers clear of the inner rails at x = ±6.21.
+export const CACHE = [new Vector3(-5.64, 1, 9.5), new Vector3(5.64, 1, -4.5)]
 export const EXIT = new Vector3(0, 1.65, -17.5)
 export const DIFFICULTIES = ['Normal', 'Veteran', 'Rookie'] as const
 export type Difficulty = (typeof DIFFICULTIES)[number]
@@ -105,6 +108,7 @@ export function startRun(difficulty: Difficulty) {
 	return {
 		difficulty,
 		health: 100,
+		killer: undefined as Enemy | undefined,
 		time: 0,
 		kills: 0,
 		downed: { drone: 0, hound: 0, sentinel: 0 },
@@ -287,6 +291,18 @@ export function reloadTime(run: Run) {
 	return loadTime + (run.ammo[run.weapon].loaded ? 0 : rackTime)
 }
 
+/** One more drone hit would end the run. */
+export function lowHealth(run: Run) {
+	return run.health <= PACING[run.difficulty].damage
+}
+
+/** Three shells or eight rifle rounds at most, loaded and spare. */
+export function lowAmmo(run: Run, weapon = run.weapon) {
+	const { loaded, reserve } = run.ammo[weapon]
+	return loaded + reserve <= (weapon === 'shotgun' ? 3 : 8)
+}
+
+/** The pump action must finish before the next shell can be inserted. */
 export function reload(run: Run) {
 	const ammo = run.ammo[run.weapon]
 	const { capacity } = WEAPONS[run.weapon]
@@ -447,7 +463,7 @@ function advanceDrone(run: Run, drone: Drone, dt: number) {
 	if (distanceToCover(ray) <= travel) return false
 	position.addScaledVector(drone.dive, dt)
 	if (position.distanceTo(run.player) > 0.88) return true
-	run.health = Math.max(0, run.health - PACING[run.difficulty].damage)
+	hurt(run, PACING[run.difficulty].damage, 'drone')
 	return false
 }
 

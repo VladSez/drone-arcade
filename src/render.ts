@@ -330,9 +330,13 @@ export async function makeView(
 		camera.updateProjectionMatrix()
 		depot.gate.position.y =
 			2 + 3.95 * T.MathUtils.clamp((2 - run.gateTime) * 0.5, 0, 1)
-		depot.switches.forEach(({ light, beacon }, i) => {
+		depot.switches.forEach(({ light, beacon, lens, handle }, i) => {
 			light.color.setHex(run.powered[i] ? 0x21ffad : 0xff6712)
 			beacon.material.color.copy(light.color)
+			lens.color.copy(light.color).multiplyScalar(3)
+			handle.position.y =
+				-0.417 +
+				0.454 * (run.powered[i] ? 1 : run.holdIndex === i ? run.hold : 0)
 		})
 		depot.crates.forEach((crate, i) => (crate.visible = !run.collected[i]))
 		motes.position.y = Math.sin(run.time * 0.28) * 0.38

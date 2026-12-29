@@ -22,6 +22,10 @@ Use Node 24 and pnpm 10. Run `pnpm install --frozen-lockfile` and `pnpm dev`, th
 
 You start with only the shotgun. Restoring the first switch unlocks the M4 on the low crate to the right of the starting aisle. Restoring the second unlocks the AK-47, farther down on the left, in time to defend the gate. Press E to equip a rifle and keep it for the rest of the run. Hold left click or J for automatic fire. The M4 fires faster with less recoil. The AK-47 hits harder but takes longer to reload. Both deal less damage than the shotgun: a drone takes four M4 rounds or three from the AK-47, and only a shell can stagger a sentinel. Aim down the sights, stand still and fire in short bursts: holding the trigger spreads your shots and pulls the view upwards. From the hip, the crosshair ring shows how far rounds can stray. Reload before the magazine runs dry, because an empty rifle also needs its bolt worked. Each comes with 30 rounds loaded and 30 spare. Orange cases and wave bonuses replenish only the shotgun.
 
+A briefing explains the three objectives and the controls before each run. Nothing moves until you press Start run. During play, a checklist in the top left highlights the current objective.
+
+A warning appears for four seconds when one more drone hit would end the run, and again when the weapon in hand is down to three shells or eight rifle rounds, counting loaded and spare. After that, the health or ammo panel stays orange. While shells are low, the remaining cases are marked at any range.
+
 The first drone comes alone, then a pair, then two hounds. The first restored switch brings a sentinel, and mixed groups of up to three attack while the gate opens. Destroy a whole group to earn a shell for every enemy after the first. Use the countdown between waves to reload.
 
 | Enemy    | Attack                                                       | How to beat it                                                                                                                                  |

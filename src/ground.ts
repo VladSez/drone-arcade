@@ -168,8 +168,11 @@ function walk(
 		emit(run, { type: 'step', robot })
 }
 
-function hurt(run: Run, damage: number) {
+export type Enemy = Robot['kind'] | 'drone'
+export function hurt(run: Run, damage: number, enemy: Enemy) {
+	if (!run.health) return
 	run.health = Math.max(0, run.health - damage)
+	if (!run.health) run.killer = enemy
 }
 
 function advanceHound(run: Run, hound: Hound, dt: number) {
@@ -193,11 +196,18 @@ function advanceHound(run: Run, hound: Hound, dt: number) {
 	}
 	if (hound.state === 'chase') {
 		const open = openGround(hound.position, run.player)
-		heading(hound.position, run.player, step)
+		if (open) step.copy(towards).normalize()
+		else heading(hound.position, run.player, step)
 		if (open && distance > 4) {
 			// Approach on a curve so a pair cannot be hit with one lazy shot.
 			const drift = hound.flank * Math.min(0.75, (distance - 4) * 0.11)
-			step.set(step.x + step.z * drift, 0, step.z - step.x * drift).normalize()
+			const flank = offset
+				.set(step.x + step.z * drift, 0, step.z - step.x * drift)
+				.normalize()
+			// Look a metre ahead so flanking cannot send us back behind a corner.
+			const ahead = hound.position.clone().add(flank)
+			if (openGround(hound.position, ahead) && openGround(ahead, run.player))
+				step.copy(flank)
 		}
 		turn(hound, step, dt * 9)
 		walk(run, hound, 5.3 * rate, dt, step.x, step.z)
@@ -230,12 +240,12 @@ function advanceHound(run: Run, hound: Hound, dt: number) {
 	}
 	const flight = 0.5
 	const t = Math.min(1, hound.timer / flight)
-	slide(hound.position, hound.leap.x * dt, hound.leap.z * dt, 0.3)
+	slide(hound.position, hound.leap.x * dt, hound.leap.z * dt)
 	hound.position.y = 4 * 0.62 * t * (1 - t)
 	if (!hound.bitten && distance < 0.78) {
 		hound.bitten = true
 		hound.leap.multiplyScalar(0.25)
-		hurt(run, bite)
+		hurt(run, bite, 'hound')
 		emit(run, { type: 'bite', robot: hound })
 	}
 	if (t === 1) {
@@ -347,7 +357,7 @@ function advanceSentinel(run: Run, sentinel: Sentinel, dt: number) {
 	if (sentinel.rounds < 3 && sentinel.timer >= next) {
 		const { end, hit } = trace(run, sentinel, (sentinel.rounds - 1) * 0.012)
 		sentinel.rounds++
-		if (hit) hurt(run, round)
+		if (hit) hurt(run, round, 'sentinel')
 		emit(run, { type: 'shot', robot: sentinel, end, hit })
 	}
 	if (sentinel.timer > 0.62) enter(sentinel, 'walk')

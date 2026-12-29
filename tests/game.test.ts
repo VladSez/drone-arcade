@@ -5,13 +5,17 @@ import {
 	CACHE,
 	EXIT,
 	GATE_TIME,
+	RIFLES,
 	WEAPONS,
 	SWITCHES,
 	SPRINT_SPEED,
 	fire,
+	lowAmmo,
+	lowHealth,
 	movePlayer,
 	reload,
 	startRun,
+	takeRifle,
 	update,
 	type Run,
 } from '../src/simulation.ts'
@@ -75,6 +79,37 @@ test('ammo cases are single-use', () => {
 	assert.equal(run.ammo.shotgun.reserve, 11)
 })
 
+test('health is low once another drone hit would be fatal', () => {
+	for (const [difficulty, damage] of [
+		['Rookie', 20],
+		['Normal', 34],
+		['Veteran', 50],
+	] as const) {
+		const run = startRun(difficulty)
+		assert.equal(lowHealth(run), false)
+		run.health = damage + 1
+		assert.equal(lowHealth(run), false)
+		run.health = damage
+		assert.equal(lowHealth(run), true)
+	}
+})
+
+test('ammo is low at three shells, counting loaded and spare', () => {
+	const run = startRun('Normal')
+	assert.equal(lowAmmo(run), false)
+	run.ammo.shotgun.loaded = 1
+	run.ammo.shotgun.reserve = 3
+	assert.equal(lowAmmo(run), false)
+	run.ammo.shotgun.reserve = 2
+	assert.equal(lowAmmo(run), true)
+	// A full rifle in hand is not low, even while shells are.
+	run.powered.fill(true)
+	run.player.copy(RIFLES[0].position)
+	assert.ok(takeRifle(run))
+	assert.equal(lowAmmo(run), false)
+	assert.equal(lowAmmo(run, 'shotgun'), true)
+})
+
 test('crates stop the player, pellets and diving drones', () => {
 	const run = startRun('Normal')
 	advance(run, 0.01)
@@ -95,6 +130,7 @@ test('a committed dive can be dodged, and standing still is lethal', () => {
 	const idle = startRun('Normal')
 	advance(idle, 17)
 	assert.equal(idle.health, 0)
+	assert.equal(idle.killer, 'drone')
 	const run = startRun('Normal')
 	advance(run, 6.03)
 	assert.ok(run.drones[0].dive)
@@ -286,11 +322,38 @@ test('hounds find a way around cover from every landing', () => {
 	}
 })
 
+test('a flanking hound clears the corner of a crate and reaches the player', () => {
+	const run = arena()
+	run.player.set(0.8, 1.66, -7)
+	place(run, 'hound', 7, 9.5)
+	advance(run, 6)
+	assert.ok(run.health < 100)
+})
+
+test('a hound that misses a leap against a crate stays clear and attacks again', () => {
+	const run = arena()
+	run.player.set(4, 1.66, 7.5)
+	const hound = place(run, 'hound', 4, 10.83)
+	const crate = OBSTACLES[1]
+	for (let i = 0; i < 200; i++) {
+		if (hound.state === 'leap') movePlayer(run, new Vector3(0.0385, 0, 0))
+		update(run, 0.01)
+		assert.ok(crate.distanceToPoint(hound.position) >= 0.36)
+	}
+	assert.equal(run.health, 100)
+	advance(run, 2)
+	assert.ok(run.health < 100)
+})
+
 test('a hound bites a still player, misses a sidestep and dies to one shell', () => {
 	const still = arena()
 	place(still, 'hound', 0, 2)
 	advance(still, 2.5)
 	assert.equal(still.health, 80)
+	assert.equal(still.killer, undefined)
+	still.health = 20
+	advance(still, 4)
+	assert.equal(still.killer, 'hound')
 
 	const dodge = arena()
 	const hound = place(dodge, 'hound', 0, 2)
@@ -340,6 +403,9 @@ test('the laser warns first, a late sidestep dodges and a solid hit interrupts',
 	assert.ok(warned > 1)
 	advance(still, 0.5)
 	assert.equal(still.health, 67)
+	still.health = 11
+	advance(still, 6)
+	assert.equal(still.killer, 'sentinel')
 
 	const dodge = arena()
 	const other = place(dodge, 'sentinel', 0, 1)

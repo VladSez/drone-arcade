@@ -15,6 +15,8 @@ import {
 	earnedWaveBonus,
 	enemiesLeft,
 	fire,
+	lowAmmo,
+	lowHealth,
 	movePlayer,
 	reload,
 	reloadTime,
@@ -61,10 +63,12 @@ if (!canvas || !start || !guide) throw new Error('Missing game interface')
 const action = element('action')
 const menu = element('menu')
 const hud = element('hud')
+const briefing = element('briefing')
+const ALERT_TIME = 4
 const keys = new Set<string>()
 let difficulty = 0
 let run = startRun('Normal')
-let state: 'menu' | 'active' | 'paused' | 'over' = 'menu'
+let state: 'menu' | 'briefing' | 'active' | 'paused' | 'over' = 'menu'
 let aiming = false
 let yaw = 0
 let pitch = 0
@@ -73,6 +77,9 @@ let collapse = 0
 let hitTime = 0
 let toast = ''
 let toastTime = 0
+/** Seconds left on each warning, and what the last one was about. */
+const alerts = { health: 0, ammo: 0 }
+let warned = { health: false, ammo: 0 }
 let lastTime = 0
 let edgeTurn = 0
 let frameId = 0
@@ -263,6 +270,9 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 			}
 		}
 	}
+	function killedBy() {
+		return run.killer ? `Killed by a ${run.killer}` : ''
+	}
 	/** One line on how close the run is, or was, to an escape. */
 	function outlook(paused: boolean) {
 		if (run.won) {
@@ -284,7 +294,9 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 		const { time, kills, shots, hits, downed } = run
 		menu.classList.add('report')
 		element('mode').textContent = run.difficulty
-		element('brief').textContent = outlook(paused)
+		element('brief').textContent = [killedBy(), outlook(paused)]
+			.filter(Boolean)
+			.join('. ')
 		element('time').textContent = time.toFixed(1)
 		element('kills').textContent = String(kills)
 		element('accuracy').textContent = shots
@@ -332,23 +344,46 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 			}
 		}
 	}
+	/** Point at the power boxes and the gate, wherever they are on screen. */
+	function placePins() {
+		const points = [
+			...SWITCHES.map((point) => point.clone().setY(2.1)),
+			// The sign above the gate.
+			EXIT.clone().setY(4.7),
+		]
+		briefing.querySelectorAll<HTMLElement>('.pin').forEach((pin, i) => {
+			const { x, y } = points[i].project(camera)
+			pin.style.left = 50 + x * 50 + '%'
+			pin.style.top = 50 - y * 50 + '%'
+		})
+	}
+	/** Explain the run before it starts. Nothing moves until the player is ready. */
+	function brief() {
+		enableSound()
+		run = startRun(DIFFICULTIES[difficulty])
+		yaw = stride = collapse = hitTime = toastTime = 0
+		alerts.health = alerts.ammo = 0
+		warned = { health: false, ammo: 0 }
+		pitch = 0.055
+		look(0, 0)
+		draw(run, 0, false, 0)
+		placePins()
+		state = 'briefing'
+		menu.hidden = true
+		briefing.hidden = false
+		element('go').focus()
+	}
 	function begin() {
 		enableSound()
-		if (state !== 'paused') {
-			run = startRun(DIFFICULTIES[difficulty])
-			// The first step brings in the first wave, ready for the display.
-			update(run, 1 / 90)
-			yaw = stride = collapse = hitTime = 0
-			pitch = 0.055
-			look(0, 0)
-			message('Hold E at both switches  ·  R to reload', 4)
-		}
+		// The first step brings in the first wave, ready for the display.
+		if (state === 'briefing') update(run, 1 / 90)
 		// Fill in the display before showing it. The first frame of a run can be
 		// slow, and an empty display would jump into shape afterwards.
 		draw(run, 0, aiming, stride)
 		updateHud()
 		state = 'active'
 		menu.hidden = true
+		briefing.hidden = true
 		hud.hidden = false
 		lastTime = performance.now()
 		if (world.requestPointerLock) {
@@ -362,10 +397,15 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 	}
 	function restart() {
 		if (state !== 'paused') return
-		state = 'over'
-		begin()
+		brief()
 	}
-	button.onclick = begin
+	button.onclick = () => (state === 'paused' ? begin() : brief())
+	element('go').onclick = begin
+	window.addEventListener('resize', () => {
+		if (state !== 'briefing') return
+		draw(run, 0, false, 0)
+		placePins()
+	})
 	element('restart').onclick = restart
 	document.addEventListener('pointerlockchange', () => {
 		if (!document.pointerLockElement && state === 'active') stop(true)
@@ -530,16 +570,43 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 		}
 		hitTime -= dt
 		toastTime -= dt
+		warn(dt)
+	}
+	/** Show a warning when things get worse, then leave it to the corner panel. */
+	function warn(dt: number) {
+		const health = lowHealth(run)
+		const { loaded, reserve } = run.ammo[run.weapon]
+		const empty = loaded + reserve === 0
+		const ammo = empty ? 2 : lowAmmo(run) ? 1 : 0
+		alerts.health -= dt
+		alerts.ammo -= dt
+		if (health && !warned.health) alerts.health = ALERT_TIME
+		if (ammo > warned.ammo) alerts.ammo = ALERT_TIME
+		if (!ammo) alerts.ammo = 0
+		warned = { health, ammo }
+	}
+	function updateAlerts() {
+		const { loaded, reserve } = run.ammo[run.weapon]
+		const left = loaded + reserve
+		element('vitals').classList.toggle('low', lowHealth(run))
+		element('ammo').classList.toggle('low', lowAmmo(run))
+		element('ammo').dataset.tag = left ? 'Low' : 'Empty'
+		element('health-alert').hidden = alerts.health <= 0 || !run.health
+		element('ammo-alert').hidden = alerts.ammo <= 0 || !run.health
+		element('ammo-title').textContent = left
+			? 'Low ammo'
+			: run.weapon === 'shotgun'
+				? 'No shells'
+				: 'Out of rounds'
 	}
 	function updateHud() {
 		const active = run.powered.filter(Boolean).length
-		const mission =
-			active < 2
-				? 'Restore power   ' + active + ' / 2'
-				: run.gateTime > 0
-					? 'Gate opening   ' + Math.ceil(run.gateTime) + 's'
-					: 'Extract at gate 07'
-		element('mission').textContent = mission
+		const step = active < 2 ? 0 : run.gateTime > 0 ? 1 : 2
+		;[...element('mission').children].forEach((row, i) => {
+			row.className = i < step ? 'done' : i === step ? 'now' : ''
+		})
+		element('restored').textContent = String(active)
+		element('countdown').textContent = figures(Math.ceil(run.gateTime), 2)
 		const remaining = enemiesLeft(run)
 		const bonus = earnedWaveBonus(run)
 		const flying = remaining === run.drones.length
@@ -555,7 +622,6 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 			wave.textContent = `${result}  /  Next in ${run.spawnIn.toFixed(1)}s`
 		}
 		element('health').textContent = String(run.health)
-		element('health').style.color = run.health < 35 ? '#ff6439' : ''
 		const { loaded, reserve } = run.ammo[run.weapon]
 		element('weapon').textContent = WEAPONS[run.weapon].name
 		const slots = ['1 Pump']
@@ -573,12 +639,27 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 			Math.tan(T.MathUtils.degToRad(camera.fov / 2))
 		const ring = run.weapon === 'shotgun' || aiming ? '' : cone + 'px'
 		element('reticle').style.width = element('reticle').style.height = ring
+		updateAlerts()
+		element('death').hidden = run.health > 0
+		element('killer').textContent = killedBy()
+		element('reticle').hidden = !run.health
+		element('markers').hidden = !run.health
 		let prompt = toastTime > 0 ? toast : ''
-		if (!loaded)
+		const approaching =
+			!prompt &&
+			SWITCHES.some(
+				(point, i) => !run.powered[i] && point.distanceTo(run.player) < 6,
+			)
+		if (approaching) prompt = 'Walk up to the box, then hold'
+		const armed = Object.values(run.ammo).some(
+			(ammo) => ammo.loaded + ammo.reserve > 0,
+		)
+		if (!loaded && !run.reload)
 			prompt = reserve
 				? 'R   /   Reload'
-				: 'Out of ammo   /   Switch weapons or find supplies'
-		if (run.reload) prompt = 'Reloading'
+				: alerts.ammo > 0
+					? ''
+					: 'Out of ammo   /   ' + (armed ? 'Switch weapons' : 'Keep moving')
 		const pickup = nearbyRifle(run)
 		if (pickup) prompt = 'E   /   Take ' + WEAPONS[pickup.weapon].name
 		if (run.holdIndex >= 0)
@@ -588,7 +669,10 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 				'   ' +
 				figures(Math.floor(run.hold * 100), 3) +
 				'%'
-		element('prompt').textContent = prompt
+		if (!run.health) prompt = ''
+		element('prompt').hidden = !prompt
+		element('hint').textContent = prompt
+		element('hint-key').hidden = !prompt.endsWith('then hold')
 		const targets: { x: number; y: number }[] = []
 		const threat = element('threat')
 		threat.hidden = true
@@ -638,7 +722,7 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 				'translate(-50%,-50%) rotate(' + Math.atan2(local.x, -local.z) + 'rad)'
 		}
 		rotor(Math.min(1, 7 / nearest), pan, run.time)
-		surroundings(run.health)
+		surroundings(run.health > 0, lowHealth(run))
 		markers.forEach(({ label, place }) => {
 			const drop = place.kind === 'drop' ? run.drops[place.index] : undefined
 			const point =
@@ -665,7 +749,9 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 					name = WEAPONS[place.rifle.weapon].name
 					break
 				case 'cache':
-					label.hidden = run.collected[place.index] || meters > 12
+					label.hidden =
+						run.collected[place.index] ||
+						(meters > 12 && !lowAmmo(run, 'shotgun'))
 					name = '+4'
 					break
 				case 'drop':
@@ -677,11 +763,12 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 			const local = camera.worldToLocal(point.clone())
 			const p = point.clone().project(camera)
 			const behind = local.z >= 0
-			if (
-				place.kind !== 'switch' &&
-				place.kind !== 'exit' &&
-				(behind || Math.abs(p.x) > 1)
-			) {
+			// With few shells left, keep pointing at a case outside the view.
+			const guided =
+				place.kind === 'switch' ||
+				place.kind === 'exit' ||
+				(place.kind === 'cache' && lowAmmo(run, 'shotgun'))
+			if (!guided && (behind || Math.abs(p.x) > 1)) {
 				label.hidden = true
 				return
 			}
@@ -723,7 +810,7 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 		if (!run.health) {
 			collapse += dt
 			rotor(0, 0, 0)
-			if (collapse > 1.7) {
+			if (collapse > 2.6) {
 				stop(false)
 				return
 			}
@@ -733,7 +820,7 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 		frameId = requestAnimationFrame(frame)
 	}
 	draw(run, 0, false, 0)
-	action.textContent = 'Start run'
+	action.textContent = 'Play'
 	button.disabled = false
 }
 
