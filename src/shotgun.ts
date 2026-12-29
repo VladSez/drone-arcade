@@ -11,7 +11,7 @@ const RUBBER = new T.MeshStandardMaterial({
 	normalScale: new T.Vector2(0.29, 0.29),
 	roughness: 0.81,
 })
-const BRASS = new T.MeshStandardMaterial({
+export const BRASS = new T.MeshStandardMaterial({
 	map: texture('/materials/bluing.png'),
 	color: new T.Color(3.65, 2.1, 0.65),
 	roughness: 0.36,
@@ -155,7 +155,7 @@ function pad(
 	return mesh
 }
 
-function supportHand(pump: T.Group) {
+export function supportHand(pump: T.Group) {
 	const cloth = new T.MeshStandardMaterial({
 		...scanned('fabric_leather_01', 2, 2),
 		color: 0x958c69,

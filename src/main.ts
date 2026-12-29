@@ -5,16 +5,25 @@ import {
 	DIFFICULTIES,
 	EXIT,
 	SPRINT_SPEED,
+	RIFLES,
 	SWITCHES,
+	WEAPONS,
+	equip,
+	availableRifles,
+	nearbyRifle,
+	takeRifle,
 	earnedWaveBonus,
 	enemiesLeft,
 	fire,
 	movePlayer,
 	reload,
+	reloadTime,
+	rifleSpread,
 	startRun,
 	update,
 } from './simulation.ts'
 import { robots } from './ground.ts'
+import { reloadCues } from './handling.ts'
 import {
 	burst,
 	charge,
@@ -133,12 +142,22 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 		loading,
 	)
 	// The last labels follow shells dropped by sentinels.
-	const places = [...SWITCHES, ...CACHE, EXIT, null, null, null]
-	const markers = places.map((point, i) => {
+	const places = [
+		...SWITCHES.map(
+			(point, index) => ({ kind: 'switch', point, index }) as const,
+		),
+		...CACHE.map((point, index) => ({ kind: 'cache', point, index }) as const),
+		{ kind: 'exit', point: EXIT } as const,
+		...RIFLES.map(
+			(rifle) => ({ kind: 'rifle', point: rifle.position, rifle }) as const,
+		),
+		...[0, 1, 2].map((index) => ({ kind: 'drop', index }) as const),
+	]
+	const markers = places.map((place) => {
 		const label = document.createElement('span')
-		label.className = i === 4 ? 'exit' : i >= 2 ? 'cache' : ''
+		label.className = place.kind === 'drop' ? 'cache' : place.kind
 		element('markers').append(label)
-		return { label, point }
+		return { label, place }
 	})
 	const direction = new T.Vector3()
 	function look(x: number, y: number) {
@@ -154,19 +173,27 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 	}
 	function shoot() {
 		if (!run.health) return
-		if (!run.shells) {
+		if (!run.ammo[run.weapon].loaded) {
 			if (!run.reload && !play('dry-fire', 0.7)) tone(230, 70, 0.07, 0.14)
 			reload(run)
 			return
 		}
-		const reserve = run.reserve
+		if (run.cooldown) return
+		const reserve = run.ammo.shotgun.reserve
 		const targets = [...run.drones]
 		const impacts = fire(run, camera.getWorldDirection(direction), aiming)
 		if (!impacts) return
-		if (run.reserve > reserve) tone(680, 1240, 0.24, 0.16, 0.38)
-		shotgun()
+		if (run.ammo.shotgun.reserve > reserve) tone(680, 1240, 0.24, 0.16, 0.38)
+		if (run.weapon === 'shotgun') shotgun()
+		else if (!play(run.weapon + '-shot', run.weapon === 'm4' ? 0.89 : 1.08))
+			gunshot(0)
 		for (const { position, hit, robot } of impacts)
 			scatter(position, hit ? 22 : robot ? 9 : 4)
+		if (impacts.some(({ hit }) => hit)) {
+			hitTime = 0.25
+			// A drone that survives rings under the round.
+			if (run.drones.length === targets.length) ricochet(4)
+		}
 		const struck = new Set(impacts.flatMap(({ robot }) => robot ?? []))
 		for (const robot of struck) {
 			hitTime = 0.25
@@ -176,11 +203,27 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 		react()
 		for (const drone of targets) {
 			if (run.drones.includes(drone)) continue
-			hitTime = 0.25
 			explode(drone.position, drone.dive)
 			explosion(drone.position.distanceTo(run.player), side(drone.position))
 		}
-		look(0, -14)
+		if (run.weapon === 'shotgun') look(0, -WEAPONS.shotgun.kick)
+		else {
+			// Long bursts climb harder and wander to either side.
+			const force = WEAPONS[run.weapon].climb * (0.7 + 0.5 * run.bloom)
+			look(force * 0.75 * Math.sin(run.shots * 2.3), -force)
+		}
+	}
+	/** Sound each step of a magazine change as the hand reaches it. */
+	function handle(weapon: 'm4' | 'ak47', remaining: number) {
+		const total = reloadTime(run)
+		const cues = reloadCues(weapon, !run.ammo[weapon].loaded)
+		const due = (at?: number) =>
+			at !== undefined && total - remaining < at && total - run.reload >= at
+		// Both recordings start with a slide that ends as the magazine locks.
+		const slide = weapon === 'm4' ? 0.16 : 0.08
+		if (due(cues.release)) play(weapon + '-reload', 0.24, { cutoff: 2600 })
+		if (due(cues.seat - slide)) play(weapon + '-reload', 0.48)
+		if (due(cues.rack)) play('shotgun-pump', 0.4)
 	}
 	/** Turn events from the simulation into sound, dust, blood and light. */
 	function react() {
@@ -250,7 +293,7 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 		element('percent').hidden = !shots
 		element('hits').textContent = shots
 			? `${hits} of ${shots} hit`
-			: 'No shells fired'
+			: 'No shots fired'
 		for (const kind of ['drone', 'hound', 'sentinel'] as const) {
 			const count = element(kind + 's')
 			count.textContent = String(downed[kind])
@@ -345,15 +388,30 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 		if (key === 'KeyR' && run.health && reload(run)) burst(3300, 0.12, 0.18)
 		if (key === 'KeyP' || key === 'Escape') stop(true)
 		if (key === 'KeyJ') shoot()
+		if (key === 'KeyE' && takeRifle(run)) {
+			play('ammo-pickup', 0.58)
+			message(WEAPONS[run.weapon].name + '  /  Hold fire for auto', 2)
+		}
+		const slot = ['Digit1', 'Digit2', 'Digit3'].indexOf(key)
+		if (slot >= 0) {
+			const weapon = slot === 0 ? 'shotgun' : RIFLES[slot - 1].weapon
+			if (equip(run, weapon)) play('ammo-pickup', 0.3)
+			else if (!run.ammo[weapon].owned)
+				message('Find the ' + WEAPONS[weapon].name + ' in the depot')
+		}
 	})
 	window.addEventListener('keyup', (event) => keys.delete(event.code))
 	world.oncontextmenu = (e) => e.preventDefault()
 	world.onmousedown = (e) => {
 		if (state !== 'active') return
 		if (e.button === 2) aiming = true
-		if (e.button === 0) shoot()
+		if (e.button === 0) {
+			keys.add('MouseLeft')
+			shoot()
+		}
 	}
 	window.addEventListener('mouseup', (event) => {
+		if (event.button === 0) keys.delete('MouseLeft')
 		if (event.button === 2) aiming = false
 	})
 	document.addEventListener('mousemove', (event) => {
@@ -411,17 +469,27 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 			if (!play('player-step', 0.3 * effort, { cutoff: 3200 }))
 				burst(390, 0.19, 0.3 * effort)
 		}
-		const { health, reserve, shells, drones, holdIndex, gateTime } = run
+		const { health, drones, holdIndex, gateTime, reload: remaining } = run
+		const { loaded, reserve } = run.ammo.shotgun
 		update(run, dt, keys.has('KeyE'))
-		if (run.reserve > reserve) {
-			message('+' + (run.reserve - reserve) + ' shells')
+		if (run.ammo.shotgun.reserve > reserve) {
+			message('+' + (run.ammo.shotgun.reserve - reserve) + ' shells')
 			if (!play('ammo-pickup', 0.45)) tone(490, 820, 0.14, 0.14)
 		}
-		if (run.shells > shells && !play('shell-load', 0.4)) burst(3100, 0.14, 0.32)
+		if (run.ammo.shotgun.loaded > loaded && !play('shell-load', 0.4))
+			burst(3100, 0.14, 0.32)
+		if (run.weapon !== 'shotgun' && remaining && run.reload)
+			handle(run.weapon, remaining)
 		strain(run.holdIndex >= 0 && run.hold > 0)
 		if (holdIndex >= 0 && run.powered[holdIndex]) {
 			if (!play('power-restored', 0.6)) tone(530, 940, 0.38, 0.24)
-			message('Power restored  /  ' + (holdIndex ? 'B' : 'A'))
+			const restored = run.powered.filter(Boolean).length
+			const unlocked = RIFLES.find(({ switches }) => switches === restored)
+			message(
+				'Power restored  /  ' +
+					(unlocked ? WEAPONS[unlocked.weapon].name + ' unlocked' : ''),
+				3,
+			)
 		}
 		if (gateTime > 2 && run.gateTime <= 2 && !play('gate-open', 0.7)) {
 			burst(350, 1.52, 0.64)
@@ -451,6 +519,15 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 			}
 		}
 		react()
+		if (
+			run.weapon !== 'shotgun' &&
+			!run.cooldown &&
+			!run.reload &&
+			(keys.has('MouseLeft') || keys.has('KeyJ'))
+		) {
+			const ammo = run.ammo[run.weapon]
+			if (ammo.loaded || ammo.reserve) shoot()
+		}
 		hitTime -= dt
 		toastTime -= dt
 	}
@@ -479,16 +556,31 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 		}
 		element('health').textContent = String(run.health)
 		element('health').style.color = run.health < 35 ? '#ff6439' : ''
-		element('shells').textContent = String(run.shells).padStart(2, '0')
-		element('reserve').textContent = String(run.reserve).padStart(2, '0')
+		const { loaded, reserve } = run.ammo[run.weapon]
+		element('weapon').textContent = WEAPONS[run.weapon].name
+		const slots = ['1 Pump']
+		for (const [i, { weapon }] of RIFLES.entries()) {
+			if (run.ammo[weapon].owned) slots.push(i + 2 + ' ' + WEAPONS[weapon].name)
+		}
+		element('slots').textContent = slots.length > 1 ? slots.join('   ') : ''
+		element('loaded').textContent = String(loaded).padStart(2, '0')
+		element('reserve').textContent = String(reserve).padStart(2, '0')
 		element('reticle').classList.toggle('hit', hitTime > 0)
 		element('reticle').classList.toggle('aim', aiming)
+		// The ring shows where a rifle round fired from the hip can land.
+		const cone =
+			(Math.tan(rifleSpread(run, false)) * innerHeight) /
+			Math.tan(T.MathUtils.degToRad(camera.fov / 2))
+		const ring = run.weapon === 'shotgun' || aiming ? '' : cone + 'px'
+		element('reticle').style.width = element('reticle').style.height = ring
 		let prompt = toastTime > 0 ? toast : ''
-		if (!run.shells)
-			prompt = run.reserve
+		if (!loaded)
+			prompt = reserve
 				? 'R   /   Reload'
-				: 'Out of shells   /   Keep moving'
+				: 'Out of ammo   /   Switch weapons or find supplies'
 		if (run.reload) prompt = 'Reloading'
+		const pickup = nearbyRifle(run)
+		if (pickup) prompt = 'E   /   Take ' + WEAPONS[pickup.weapon].name
 		if (run.holdIndex >= 0)
 			prompt =
 				'Hold E   /   Power ' +
@@ -547,33 +639,59 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 		}
 		rotor(Math.min(1, 7 / nearest), pan, run.time)
 		surroundings(run.health)
-		markers.forEach(({ label, point: fixed }, i) => {
-			const drop = run.drops[i - 5]
-			const point = fixed ?? drop?.position.clone().setY(0.6)
+		markers.forEach(({ label, place }) => {
+			const drop = place.kind === 'drop' ? run.drops[place.index] : undefined
+			const point =
+				place.kind === 'drop' ? drop?.position.clone().setY(0.6) : place.point
 			if (!point) {
 				label.hidden = true
 				return
 			}
 			const meters = point.distanceTo(run.player)
-			label.hidden =
-				i === 4
-					? active < 2
-					: i >= 5
-						? meters > 14
-						: i < 2
-							? run.powered[i]
-							: run.collected[i - 2] || meters > 12
+			let name: string
+			switch (place.kind) {
+				case 'switch':
+					label.hidden = run.powered[place.index]
+					name = place.index ? 'B' : 'A'
+					break
+				case 'exit':
+					label.hidden = active < 2
+					name = 'Exit'
+					break
+				case 'rifle':
+					label.hidden =
+						!availableRifles(run).includes(place.rifle) ||
+						place.rifle === pickup
+					name = WEAPONS[place.rifle.weapon].name
+					break
+				case 'cache':
+					label.hidden = run.collected[place.index] || meters > 12
+					name = '+4'
+					break
+				case 'drop':
+					label.hidden = meters > 14
+					name = '+' + drop?.shells
+					break
+			}
 			if (label.hidden) return
 			const local = camera.worldToLocal(point.clone())
 			const p = point.clone().project(camera)
 			const behind = local.z >= 0
-			if (i >= 2 && i !== 4 && (behind || Math.abs(p.x) > 1)) {
+			if (
+				place.kind !== 'switch' &&
+				place.kind !== 'exit' &&
+				(behind || Math.abs(p.x) > 1)
+			) {
 				label.hidden = true
 				return
 			}
 			const side = behind ? (local.x < 0 ? -1 : 1) : p.x
 			const left = T.MathUtils.clamp(50 + side * 50, 7, 93)
-			const top = T.MathUtils.clamp(behind ? 64 : 42 - p.y * 50, 16, 81)
+			const top = T.MathUtils.clamp(
+				behind ? 64 : (place.kind === 'rifle' ? 36 : 42) - p.y * 50,
+				16,
+				81,
+			)
 			label.style.left = left + '%'
 			label.style.top = top + '%'
 			const overlaps = targets.some(
@@ -581,7 +699,6 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 					Math.abs(target.x - left) < 6 && Math.abs(target.y - top) < 5,
 			)
 			label.style.opacity = overlaps ? '0.14' : ''
-			const name = ['A', 'B', '+4', '+4', 'Exit'][i] ?? '+' + drop.shells
 			label.textContent =
 				(side <= -1 ? '‹ ' : '') +
 				name +

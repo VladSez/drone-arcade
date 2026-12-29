@@ -47,6 +47,48 @@ export function cylinder(
 	return mesh
 }
 
+/**
+ * Lay textures over a model at one scale, in metres, so detail does not stretch
+ * on long parts. Rounded edges are marked for wear. Run it before `combine`.
+ */
+export function unwrap(group: T.Group, material: T.Material, tile = 0.2) {
+	const position = new T.Vector3()
+	const normal = new T.Vector3()
+	for (const mesh of group.children) {
+		if (!(mesh instanceof T.Mesh) || mesh.material !== material) continue
+		const rounded = mesh.geometry instanceof RoundedBoxGeometry
+		const geometry: T.BufferGeometry = mesh.geometry.index
+			? mesh.geometry.toNonIndexed()
+			: mesh.geometry.clone()
+		mesh.updateMatrix()
+		const { position: points, normal: normals } = geometry.attributes
+		const uv = new Float32Array(points.count * 2)
+		const edge = new Float32Array(points.count)
+		const turned = new T.Matrix3().getNormalMatrix(mesh.matrix)
+		for (let i = 0; i < points.count; i += 3) {
+			// Project each triangle from the side it faces most directly.
+			const facing = new T.Vector3()
+			for (let j = i; j < i + 3; j++) {
+				normal.fromBufferAttribute(normals, j)
+				const flat = Math.max(...normal.toArray().map(Math.abs))
+				edge[j] = rounded ? Math.min(1, (1 - flat) * 4) : 0
+				facing.add(normal.applyMatrix3(turned).normalize())
+			}
+			const [x, y, z] = facing.toArray().map(Math.abs)
+			for (let j = i; j < i + 3; j++) {
+				position.fromBufferAttribute(points, j).applyMatrix4(mesh.matrix)
+				const along = z > x && z > y ? position.x : position.z
+				const across = y > x && y > z ? position.x : position.y
+				uv[j * 2] = along / tile
+				uv[j * 2 + 1] = across / tile
+			}
+		}
+		geometry.setAttribute('uv', new T.BufferAttribute(uv, 2))
+		geometry.setAttribute('edge', new T.BufferAttribute(edge, 1))
+		mesh.geometry = geometry
+	}
+}
+
 /** Batch stationary parts within a model while keeping moving parts separate. */
 export function combine(group: T.Group, weld = false) {
 	const parts = new Map<T.Material, T.BufferGeometry[]>()

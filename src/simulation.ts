@@ -12,8 +12,51 @@ import {
 	type Sentinel,
 } from './ground.ts'
 
-export const CAPACITY = 5
-export const LOAD_TIME = 0.62
+// Rifles trade stopping power for range and rate of fire. Even held down, they
+// deal less damage per second than the shotgun does up close.
+export const WEAPONS = {
+	shotgun: {
+		name: 'Pump 12',
+		capacity: 5,
+		loadTime: 0.62,
+		rackTime: 0,
+		interval: 0.78,
+		damage: 1,
+		kick: 14,
+	},
+	m4: {
+		name: 'M4',
+		capacity: 30,
+		loadTime: 2.1,
+		rackTime: 0.45,
+		interval: 0.085,
+		damage: 1,
+		kick: 2,
+		climb: 3.5,
+		spread: { aimed: 0.003, hip: 0.014, sustained: 0.028 },
+	},
+	ak47: {
+		name: 'AK-47',
+		capacity: 30,
+		loadTime: 2.4,
+		rackTime: 0.65,
+		interval: 0.12,
+		damage: 1.4,
+		kick: 4,
+		climb: 5.5,
+		spread: { aimed: 0.004, hip: 0.018, sustained: 0.038 },
+	},
+} as const
+export type Weapon = keyof typeof WEAPONS
+/** Each restored switch unlocks a rifle. The first stage is shotgun only. */
+export const RIFLES = [
+	{ weapon: 'm4', switches: 1, position: new Vector3(4, 1.47, 6) },
+	{ weapon: 'ak47', switches: 2, position: new Vector3(-3, 1.57, -2) },
+] as const
+/** One pellet brings a drone down. Rifle rounds need three or four hits. */
+const DRONE_HEALTH = 4
+/** Share of the sustained spread added by each rifle round. */
+const BLOOM_PER_ROUND = 0.12
 export const GATE_TIME = 22
 export const MAX_DRONES = 3
 export const SPRINT_SPEED = 6.35
@@ -46,6 +89,18 @@ const PACING = {
 } as const
 
 export function startRun(difficulty: Difficulty) {
+	const ammo: Record<
+		Weapon,
+		{ loaded: number; reserve: number; owned: boolean }
+	> = {
+		shotgun: {
+			loaded: WEAPONS.shotgun.capacity,
+			reserve: difficulty === 'Rookie' ? 13 : 7,
+			owned: true,
+		},
+		m4: { loaded: 0, reserve: 0, owned: false },
+		ak47: { loaded: 0, reserve: 0, owned: false },
+	}
 	const player = new Vector3(0, 1.66, 13)
 	return {
 		difficulty,
@@ -54,13 +109,16 @@ export function startRun(difficulty: Difficulty) {
 		kills: 0,
 		downed: { drone: 0, hound: 0, sentinel: 0 },
 		shots: 0,
-		/** Shells with at least one pellet on an enemy. */
+		/** Shots with at least one pellet or round on an enemy. */
 		hits: 0,
-		shells: CAPACITY,
-		reserve: difficulty === 'Rookie' ? 13 : 7,
+		weapon: 'shotgun' as Weapon,
+		ammo,
 		reload: 0,
 		reloadQueued: false,
 		cooldown: 0,
+		/** How far sustained rifle fire has opened the spread, from 0 to 1. */
+		bloom: 0,
+		lastShot: -Infinity,
 		player,
 		lastPosition: player.clone(),
 		velocity: new Vector3(),
@@ -88,6 +146,7 @@ export function startRun(difficulty: Difficulty) {
 export type Run = ReturnType<typeof startRun>
 type Drone = {
 	position: Vector3
+	health: number
 	phase: number
 	flank: number
 	size: number
@@ -159,6 +218,7 @@ function spawnWave(run: Run) {
 		const flank = lanes[i]
 		run.drones.push({
 			position: new Vector3(flank * (z < 0 ? 7 : -7), 3.8 + i, z),
+			health: DRONE_HEALTH,
 			size: 0.49,
 			flank,
 			phase: run.wave * 1.1 + i * 2.7,
@@ -177,35 +237,109 @@ export function earnedWaveBonus(run: Run) {
 
 function finishWave(run: Run) {
 	run.spawnIn = Math.max(run.spawnIn, BREAK_TIME)
-	run.reserve += earnedWaveBonus(run)
+	run.ammo.shotgun.reserve += earnedWaveBonus(run)
 }
 
-/** The pump action must finish before the next shell can be inserted. */
+/** Rifles unlocked by the restored switches and not yet collected. */
+export function availableRifles(run: Run) {
+	const restored = run.powered.filter(Boolean).length
+	return RIFLES.filter(
+		({ weapon, switches }) => restored >= switches && !run.ammo[weapon].owned,
+	)
+}
+
+export function nearbyRifle(run: Run) {
+	return availableRifles(run).find(
+		({ position }) => run.player.distanceTo(position) < 2.15,
+	)
+}
+
+export function equip(run: Run, weapon: Weapon) {
+	if (
+		!run.health ||
+		run.won ||
+		run.weapon === weapon ||
+		!run.ammo[weapon].owned
+	)
+		return false
+	run.weapon = weapon
+	run.lastShot = -Infinity
+	run.bloom = 0
+	run.reload = 0
+	run.reloadQueued = false
+	run.cooldown = Math.max(run.cooldown, 0.25)
+	return true
+}
+
+/** Each crate provides one loaded rifle and one spare magazine per run. */
+export function takeRifle(run: Run) {
+	const pickup = nearbyRifle(run)
+	if (!pickup || !run.health || run.won) return false
+	const { weapon } = pickup
+	const { capacity } = WEAPONS[weapon]
+	run.ammo[weapon] = { loaded: capacity, reserve: capacity, owned: true }
+	return equip(run, weapon)
+}
+
+/** An empty rifle takes longer, since the bolt has to be worked as well. */
+export function reloadTime(run: Run) {
+	const { loadTime, rackTime } = WEAPONS[run.weapon]
+	return loadTime + (run.ammo[run.weapon].loaded ? 0 : rackTime)
+}
+
 export function reload(run: Run) {
-	if (run.reload > 0 || run.shells === CAPACITY || !run.reserve) return false
+	const ammo = run.ammo[run.weapon]
+	const { capacity } = WEAPONS[run.weapon]
+	if (run.reload > 0 || ammo.loaded === capacity || !ammo.reserve) return false
 	if (run.cooldown > 0) {
 		run.reloadQueued = true
 		return false
 	}
 	run.reloadQueued = false
-	run.reload = LOAD_TIME
+	run.reload = reloadTime(run)
 	return true
 }
 
+/**
+ * The widest angle a rifle round can stray, in radians. Aimed single shots are
+ * precise. Moving, firing from the hip and holding the trigger all cost accuracy.
+ */
+export function rifleSpread(run: Run, aiming: boolean) {
+	if (run.weapon === 'shotgun') return 0
+	const { aimed, hip, sustained } = WEAPONS[run.weapon].spread
+	const pace = run.velocity.length() / SPRINT_SPEED
+	return (
+		(aiming ? aimed : hip) +
+		sustained * run.bloom * (aiming ? 0.8 : 1) +
+		pace * (aiming ? 0.007 : 0.014)
+	)
+}
+
 export function fire(run: Run, direction: Vector3, aiming: boolean) {
-	if (run.cooldown > 0 || !run.shells) return
+	const ammo = run.ammo[run.weapon]
+	const weapon = WEAPONS[run.weapon]
+	const shotgun = run.weapon === 'shotgun'
+	if (run.cooldown > 0 || !ammo.loaded || (run.reload && !shotgun)) return
 	run.reload = 0
 	run.shots++
-	run.cooldown = 0.78
-	run.shells--
+	run.lastShot = run.time
+	run.cooldown = weapon.interval
+	ammo.loaded--
 	const impacts = []
 	const wounds = new Map<Robot, { body: number; weak: number }>()
 	const right = new Vector3(-direction.z, 0, direction.x).normalize()
 	const up = right.clone().cross(direction)
-	for (let i = 0; i < 16; i++) {
+	const pellets = shotgun ? 16 : 1
+	// Scatter rounds evenly over the cone without a visible pattern.
+	const chance = Math.abs(Math.sin(run.shots * 127.1) * 43758.5) % 1
+	const stray = rifleSpread(run, aiming) * Math.sqrt(chance)
+	if (!shotgun) run.bloom = Math.min(1, run.bloom + BLOOM_PER_ROUND)
+	for (let i = 0; i < pellets; i++) {
 		// Stratify the pattern so a well centred shot always connects.
 		const angle = 2.4 * i + run.shots
-		const spread = Math.sqrt(i / 15) * (aiming ? 0.048 : 0.085)
+		const spread = shotgun
+			? Math.sqrt(i / 15) * (aiming ? 0.048 : 0.085)
+			: stray
 		const aim = direction
 			.clone()
 			.addScaledVector(right, Math.cos(angle) * spread)
@@ -219,7 +353,9 @@ export function fire(run: Run, direction: Vector3, aiming: boolean) {
 			const range = point.distanceTo(ray.origin)
 			if (range >= distance || range < 0.01) continue
 			const delta = point.sub(drone.position).divideScalar(drone.size)
-			if (delta.x ** 2 + delta.z ** 2 + (delta.y * 1.72) ** 2 > 1.15) continue
+			// Pellets clip the rotors. A single round has to strike the body.
+			const reach = shotgun ? 1.15 : 1
+			if (delta.x ** 2 + delta.z ** 2 + (delta.y * 1.72) ** 2 > reach) continue
 			distance = range
 			hit = drone
 		}
@@ -235,10 +371,11 @@ export function fire(run: Run, direction: Vector3, aiming: boolean) {
 		}
 		if (robot) {
 			const wound = wounds.get(robot) ?? { body: 0, weak: 0 }
-			wound[damage > 1 ? 'weak' : 'body'] += damage
+			wound[damage > 1 ? 'weak' : 'body'] += damage * weapon.damage
 			wounds.set(robot, wound)
 		}
-		if (hit) {
+		if (hit) hit.health -= shotgun ? DRONE_HEALTH : weapon.damage
+		if (hit && hit.health <= 0) {
 			run.kills++
 			run.downed.drone++
 			run.waveKills++
@@ -323,13 +460,20 @@ export function update(run: Run, dt: number, interacting = false) {
 		.clampLength(0, SPRINT_SPEED)
 	run.lastPosition.copy(run.player)
 	run.cooldown = Math.max(0, run.cooldown - dt)
+	// The rifle settles shortly after the trigger is released.
+	if (run.time - run.lastShot > 0.16)
+		run.bloom = Math.max(0, run.bloom - 3 * dt)
 	if (run.reloadQueued && run.cooldown === 0) reload(run)
 	if (run.reload > 0) {
 		run.reload = Math.max(0, run.reload - dt)
 		if (!run.reload) {
-			run.shells++
-			run.reserve--
-			reload(run)
+			const ammo = run.ammo[run.weapon]
+			const missing = WEAPONS[run.weapon].capacity - ammo.loaded
+			const count =
+				run.weapon === 'shotgun' ? 1 : Math.min(missing, ammo.reserve)
+			ammo.loaded += count
+			ammo.reserve -= count
+			if (run.weapon === 'shotgun') reload(run)
 		}
 	}
 	run.spawnIn = Math.max(0, run.spawnIn - dt)
@@ -343,13 +487,13 @@ export function update(run: Run, dt: number, interacting = false) {
 	for (const [i, position] of CACHE.entries()) {
 		if (!run.collected[i] && run.player.distanceTo(position) < 1.9) {
 			run.collected[i] = true
-			run.reserve += 4
+			run.ammo.shotgun.reserve += 4
 		}
 	}
 	run.drops = run.drops.filter(({ position, shells }) => {
 		const { x, z } = run.player
 		if (Math.hypot(x - position.x, z - position.z) > 1.35) return true
-		run.reserve += shells
+		run.ammo.shotgun.reserve += shells
 		return false
 	})
 	const index = SWITCHES.findIndex(

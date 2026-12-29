@@ -53,6 +53,74 @@ export function scanned(file: string, x = 1, y = 1) {
 	}
 }
 
+/**
+ * A rifle finish that wears through to its base on handled edges and scratches.
+ * Its parts need the UVs and wear from `unwrap`, at 20 cm to a tile.
+ */
+export function wornFinish({
+	color,
+	base,
+	roughness,
+	metalness,
+	grain,
+	wear,
+}: {
+	color: number
+	/** Colour under the finish: bare steel, alloy or scuffed polymer. */
+	base: T.ColorRepresentation
+	roughness: number
+	metalness: number
+	grain: number
+	wear: number
+}) {
+	const material = new T.MeshStandardMaterial({
+		map: texture('/materials/gunmetal_detail.jpg'),
+		normalMap: texture('/materials/gunmetal_nor_gl.jpg'),
+		normalScale: new T.Vector2(grain, grain),
+		color,
+		roughness,
+		metalness,
+		envMapIntensity: 1.35,
+	})
+	material.onBeforeCompile = (shader) => {
+		shader.uniforms.base = { value: new T.Color(base) }
+		shader.uniforms.wear = { value: wear }
+		shader.vertexShader =
+			'attribute float edge;\nvarying float vEdge;\n' +
+			shader.vertexShader.replace(
+				'#include <begin_vertex>',
+				'#include <begin_vertex>\nvEdge=edge;',
+			)
+		shader.fragmentShader =
+			'uniform vec3 base;\nuniform float wear;\nvarying float vEdge;\n' +
+			shader.fragmentShader
+				.replace(
+					'#include <map_fragment>',
+					`
+			vec3 detail=texture2D(map,vMapUv).rgb;
+			// A second, larger sample stops the pattern from visibly repeating.
+			vec3 broad=texture2D(map,vMapUv*.31+.37).rgb;
+			float rubbed=smoothstep(.42,.85,vEdge*(.4+.8*broad.r)+.2*detail.r);
+			float bared=wear*clamp(max(rubbed,.85*smoothstep(.08,.45,max(detail.g,broad.g))),0.,1.);
+			diffuseColor.rgb*=.28+.75*detail.r+.65*broad.r*broad.b;
+			diffuseColor.rgb=mix(diffuseColor.rgb,base*(.8+.3*detail.r),bared);
+		`,
+				)
+				.replace(
+					'#include <roughnessmap_fragment>',
+					`
+			// Oil from hands polishes some patches. Dust dulls the rest.
+			float roughnessFactor=clamp(roughness+.38*(broad.b-.5)+.2*(detail.r-.5)-.12*bared,.16,1.);
+		`,
+				)
+				.replace(
+					'#include <metalnessmap_fragment>',
+					'float metalnessFactor=mix(metalness,max(metalness,.92*step(.01,metalness)),bared);',
+				)
+	}
+	return material
+}
+
 /** Let highlights break up over the oxide, and expose brighter metal on worn bevels. */
 export function bluedMetal(tint: number, finish: number) {
 	const steel = texture('/materials/bluing.png')

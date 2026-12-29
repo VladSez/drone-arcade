@@ -68,19 +68,21 @@ export function playthrough(difficulty: Difficulty, skill: Skill) {
 		})
 		visible.sort((a, b) => b.danger - a.danger)
 		const [target] = visible
-		if (target && !run.cooldown && run.shells) {
+		if (target && !run.cooldown && run.ammo.shotgun.loaded) {
 			const aim = target.point.sub(run.player).normalize()
 			for (const axis of ['x', 'y', 'z'] as const)
 				aim[axis] += (random() - 0.5) * 2 * skill.error
 			fire(run, aim.normalize(), true)
-		} else if (!target && run.shells < 4) reload(run)
-		else if (!run.shells) reload(run)
+		} else if (!target && run.ammo.shotgun.loaded < 4) reload(run)
+		else if (!run.ammo.shotgun.loaded) reload(run)
 
 		const goal = goals[run.powered[1] ? (run.powered[0] ? 2 : 1) : 0]
 		const range = Math.hypot(run.player.x - goal.x, run.player.z - goal.z)
 		const box = run.drops[0]
 		const destination =
-			box && run.shells + run.reserve < 9 ? box.position : goal
+			box && run.ammo.shotgun.loaded + run.ammo.shotgun.reserve < 9
+				? box.position
+				: goal
 		heading(run.player, destination, direction)
 		const holding = goal !== goals[2] && range < 1.6 && destination === goal
 		const arrived = goal === goals[2] && range < 0.5
