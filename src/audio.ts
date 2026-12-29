@@ -18,13 +18,16 @@ const recordings = new Map<string, Promise<ArrayBuffer>[]>()
 const takes = new Map<string, AudioBuffer[]>()
 const lastTake = new Map<string, AudioBuffer>()
 const levels = new WeakMap<AudioBuffer, number>()
-const files = import.meta.glob<string>('../sounds/*.wav', {
-	eager: true,
-	query: '?url',
-	import: 'default',
-})
+const files = import.meta.glob<string>(
+	['../sounds/*.wav', '../sounds/combat-loop.mp3'],
+	{
+		eager: true,
+		query: '?url',
+		import: 'default',
+	},
+)
 for (const [path, url] of Object.entries(files)) {
-	const name = path.replace(/^.*\//, '').replace(/(-\d+)?\.wav$/, '')
+	const name = path.replace(/^.*\//, '').replace(/(-\d+)?\.(wav|mp3)$/, '')
 	const data = fetch(url).then((response) => {
 		if (!response.ok) throw new Error(response.status + ' ' + url)
 		return response.arrayBuffer()
@@ -103,7 +106,11 @@ const loops = new Map<
 >()
 
 /** Sets the volume of a continuous recording, or returns false if there is none. */
-function loop(name: string, volume: number, pan = 0, rate = 1) {
+function loop(
+	name: string,
+	volume: number,
+	{ pan = 0, rate = 1, fade = 0.08 } = {},
+) {
 	const take = takes.get(name)?.[0]
 	if (!context || !take) return false
 	let playing = loops.get(name)
@@ -121,16 +128,18 @@ function loop(name: string, volume: number, pan = 0, rate = 1) {
 	}
 	const now = context.currentTime
 	const target = volume * (levels.get(take) ?? 1)
-	playing.gain.gain.setTargetAtTime(target, now, 0.08)
+	playing.gain.gain.setTargetAtTime(target, now, fade)
 	playing.panner.pan.setTargetAtTime(pan, now, 0.05)
 	playing.source.playbackRate.setTargetAtTime(rate, now, 0.05)
 	return true
 }
 
-/** The depot itself, and your own pulse once you are badly hurt. */
+/** The score stays at the same level through reload breaks and fades on death. */
 export function surroundings(health: number) {
-	loop('depot-loop', 0.16)
-	loop('heartbeat-loop', health > 0 && health < 40 ? 0.28 : 0)
+	const alive = health > 0
+	loop('depot-loop', 0.3)
+	loop('combat-loop', alive ? 0.9 : 0, { fade: alive ? 0.1 : 0.4 })
+	loop('heartbeat-loop', alive && health < 40 ? 0.28 : 0)
 }
 
 let lever: { source: AudioBufferSourceNode; gain: GainNode } | undefined
@@ -204,7 +213,12 @@ export function toggleMute() {
 export function rotor(proximity: number, pan: number, time: number) {
 	if (!context) return
 	const now = context.currentTime
-	if (loop('drone-loop', 0.3 * proximity, pan * 0.8, 0.9 + proximity * 0.16)) {
+	if (
+		loop('drone-loop', 0.3 * proximity, {
+			pan: pan * 0.8,
+			rate: 0.9 + proximity * 0.16,
+		})
+	) {
 		hum.gain.setTargetAtTime(0, now, 0.04)
 		return
 	}
