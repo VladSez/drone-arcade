@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="en">
+	<meta charset="utf-8" />
+	<meta name="viewport" content="width=device-width" />
+	<title>Dead Air sound check</title>
+	<style>
+		body {
+			margin: 0 auto;
+			max-width: 640px;
+			padding: 40px 20px;
+			background: #171614;
+			color: #ece6da;
+			font: 16px/1.5 system-ui;
+		}
+		section {
+			display: flex;
+			flex-wrap: wrap;
+			gap: 10px;
+			align-items: center;
+			padding: 16px 0;
+			border-top: 1px solid #3a3732;
+		}
+		h2 {
+			flex: 1 1 200px;
+			margin: 0;
+			font-size: 17px;
+		}
+		button {
+			padding: 10px 16px;
+			border: 1px solid #6b655b;
+			border-radius: 6px;
+			background: none;
+			color: inherit;
+			font: inherit;
+			cursor: pointer;
+		}
+		button.new {
+			background: #d9772b;
+			border-color: #d9772b;
+			color: #171614;
+		}
+	</style>
+	<h1>Sound check</h1>
+	<p>
+		Compare each generated sound with the one in the game now. Start with your
+		volume low.
+	</p>
+	<main></main>
+	<p id="status" role="status"></p>
+	<script type="module">
+		import {
+			enableSound,
+			explosion,
+			gunshot,
+			rotor,
+			shotgun,
+		} from '../src/audio.ts'
+
+		const sounds = [
+			{
+				file: 'shotgun-shot-2.mp3',
+				name: 'Shotgun take 2 (my pick)',
+				volume: 0.65,
+				current: shotgun,
+			},
+			{
+				file: 'shotgun-shot-3.mp3',
+				name: 'Shotgun take 3',
+				volume: 0.65,
+				current: shotgun,
+			},
+			{
+				file: 'shotgun-shot-4.mp3',
+				name: 'Shotgun take 4',
+				volume: 1,
+				current: shotgun,
+			},
+			{
+				file: 'shotgun-shot-5.mp3',
+				name: 'Shotgun take 5',
+				volume: 0.85,
+				current: shotgun,
+			},
+			{
+				file: 'shotgun-shot-1.mp3',
+				name: 'Shotgun take 1 (first try)',
+				volume: 0.8,
+				current: shotgun,
+			},
+			{
+				file: 'explosion-near-1.mp3',
+				name: 'Near explosion',
+				volume: 0.8,
+				current: () => explosion(5),
+			},
+			{ file: 'drone-loop.mp3', name: 'Drone loop', volume: 0.25, loop: true },
+			// WAV files added separately from the Monid takes above.
+			{
+				file: 'shotgun-shot-1.wav',
+				name: 'Shotgun WAV 1',
+				volume: 0.8,
+				current: shotgun,
+			},
+			{
+				file: 'shotgun-shot-2.wav',
+				name: 'Shotgun WAV 2',
+				volume: 0.8,
+				current: shotgun,
+			},
+			{
+				file: 'shotgun-shot-3.wav',
+				name: 'Shotgun WAV 3',
+				volume: 0.8,
+				current: shotgun,
+			},
+			{ file: 'shotgun-pump-1.wav', name: 'Shotgun pump WAV 1', volume: 0.8 },
+			{ file: 'shotgun-pump-2.wav', name: 'Shotgun pump WAV 2', volume: 0.8 },
+			{ file: 'shotgun-pump-3.wav', name: 'Shotgun pump WAV 3', volume: 0.8 },
+			{
+				file: 'explosion-near-1.wav',
+				name: 'Near explosion WAV 1',
+				volume: 0.8,
+				current: () => explosion(5),
+			},
+			{
+				file: 'explosion-near-2.wav',
+				name: 'Near explosion WAV 2',
+				volume: 0.8,
+				current: () => explosion(5),
+			},
+			{
+				file: 'explosion-near-3.wav',
+				name: 'Near explosion WAV 3',
+				volume: 0.8,
+				current: () => explosion(5),
+			},
+			{
+				file: 'explosion-far-1.wav',
+				name: 'Far explosion WAV 1',
+				volume: 0.8,
+				current: () => explosion(25),
+			},
+			{
+				file: 'explosion-far-2.wav',
+				name: 'Far explosion WAV 2',
+				volume: 0.8,
+				current: () => explosion(25),
+			},
+			{
+				file: 'rifle-shot-1.wav',
+				name: 'Rifle WAV 1',
+				volume: 0.8,
+				current: () => gunshot(10),
+			},
+			{
+				file: 'rifle-shot-2.wav',
+				name: 'Rifle WAV 2',
+				volume: 0.8,
+				current: () => gunshot(10),
+			},
+			{
+				file: 'rifle-shot-3.wav',
+				name: 'Rifle WAV 3',
+				volume: 0.8,
+				current: () => gunshot(10),
+			},
+		]
+		const status = document.querySelector('#status')
+		let context
+		let playing
+		let timer
+
+		function stop() {
+			playing?.stop()
+			playing = undefined
+			clearInterval(timer)
+			rotor(0, 0, 0)
+			status.textContent = ''
+		}
+
+		async function play({ file, name, volume, loop }) {
+			stop()
+			context ??= new AudioContext()
+			await context.resume()
+			const response = await fetch(file)
+			const source = context.createBufferSource()
+			source.buffer = await context.decodeAudioData(
+				await response.arrayBuffer(),
+			)
+			source.loop = !!loop
+			const gain = context.createGain()
+			gain.gain.value = volume
+			source.connect(gain).connect(context.destination)
+			stop()
+			playing = source
+			source.onended = () => {
+				if (playing === source) stop()
+			}
+			source.start()
+			status.textContent = 'Playing new: ' + name
+		}
+
+		function button(text, action, style = '') {
+			const element = document.createElement('button')
+			element.textContent = text
+			element.className = style
+			element.onclick = action
+			return element
+		}
+
+		for (const sound of sounds) {
+			const section = document.createElement('section')
+			const title = document.createElement('h2')
+			title.textContent = sound.name
+			section.append(
+				title,
+				button(
+					'New',
+					() =>
+						play(sound).catch((error) => {
+							status.textContent = 'Could not play: ' + error.message
+						}),
+					'new',
+				),
+				button('Current', () => {
+					stop()
+					enableSound()
+					if (sound.loop) {
+						const start = performance.now()
+						timer = setInterval(
+							() => rotor(1, 0, (performance.now() - start) / 1000),
+							16,
+						)
+					} else sound.current()
+					status.textContent = 'Playing current: ' + sound.name
+				}),
+			)
+			if (!sound.current && !sound.loop) section.lastChild.remove()
+			if (sound.loop) section.append(button('Stop', stop))
+			document.querySelector('main').append(section)
+		}
+	</script>
+</html>

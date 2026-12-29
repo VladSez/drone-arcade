@@ -1,0 +1,586 @@
+import * as T from 'three'
+import { makeView } from './render.ts'
+import {
+	CACHE,
+	DIFFICULTIES,
+	EXIT,
+	SPRINT_SPEED,
+	SWITCHES,
+	earnedWaveBonus,
+	enemiesLeft,
+	fire,
+	movePlayer,
+	reload,
+	startRun,
+	update,
+} from './simulation.ts'
+import { robots } from './ground.ts'
+import {
+	burst,
+	charge,
+	dive,
+	enableSound,
+	explosion,
+	footfall,
+	gunshot,
+	impact,
+	landing,
+	leap,
+	play,
+	quiet,
+	ricochet,
+	rotor,
+	shotgun,
+	snap,
+	snarl,
+	spool,
+	strain,
+	surroundings,
+	toggleMute,
+	tone,
+} from './audio.ts'
+
+function element(id: string) {
+	const node = document.getElementById(id)
+	if (!node) throw new Error('Missing element ' + id)
+	return node
+}
+const canvas = document.querySelector('canvas')
+const start = document.querySelector<HTMLButtonElement>('#start')
+const guide = document.querySelector('dialog')
+if (!canvas || !start || !guide) throw new Error('Missing game interface')
+const action = element('action')
+const menu = element('menu')
+const hud = element('hud')
+const keys = new Set<string>()
+let difficulty = 0
+let run = startRun('Normal')
+let state: 'menu' | 'active' | 'paused' | 'over' = 'menu'
+let aiming = false
+let yaw = 0
+let pitch = 0
+let stride = 0
+let collapse = 0
+let hitTime = 0
+let toast = ''
+let toastTime = 0
+let lastTime = 0
+let edgeTurn = 0
+let frameId = 0
+let best = 0
+try {
+	const saved = Number(localStorage.getItem('dead-air-best'))
+	if (Number.isFinite(saved) && saved > 0) best = saved
+} catch {
+	element('best').textContent = 'Storage unavailable'
+}
+
+function showBest() {
+	if (best)
+		element('best').textContent = 'Best escape  ' + best.toFixed(1) + 's'
+}
+showBest()
+function message(text: string, seconds = 1.5) {
+	toast = text
+	toastTime = seconds
+}
+function mute() {
+	const muted = toggleMute()
+	element('sound').classList.toggle('muted', muted)
+	element('sound').setAttribute('aria-label', muted ? 'Unmute' : 'Mute')
+}
+async function fullscreen() {
+	if (document.fullscreenElement) await document.exitFullscreen()
+	else await document.documentElement.requestFullscreen()
+}
+element('sound').onclick = mute
+element('fullscreen').onclick = fullscreen
+element('controls').onclick = () => guide.showModal()
+element('difficulty').onclick = () => {
+	difficulty = (difficulty + 1) % DIFFICULTIES.length
+	element('level').textContent = DIFFICULTIES[difficulty]
+}
+element('quit').onclick = () => location.reload()
+
+let loaded = 0
+let painted = 0
+async function loading(share: number) {
+	// Downloads finish in any order; never let the bar step back.
+	loaded = Math.max(loaded, share)
+	action.textContent = 'Loading depot ' + Math.round(loaded * 100) + '%'
+	start?.style.setProperty('--loaded', String(loaded))
+	// Pausing costs a frame, so short steps share one.
+	if (performance.now() - painted < 70) return
+	// Give the page a chance to paint. A hidden tab has no frames, so time out.
+	await new Promise<void>((resolve) => {
+		const timer = setTimeout(resolve, 60)
+		requestAnimationFrame(() => {
+			clearTimeout(timer)
+			setTimeout(resolve)
+		})
+	})
+	painted = performance.now()
+}
+
+async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
+	const { camera, draw, explode, rifle, scatter, thud, wound } = await makeView(
+		world,
+		false,
+		loading,
+	)
+	// The last labels follow shells dropped by sentinels.
+	const places = [...SWITCHES, ...CACHE, EXIT, null, null, null]
+	const markers = places.map((point, i) => {
+		const label = document.createElement('span')
+		label.className = i === 4 ? 'exit' : i >= 2 ? 'cache' : ''
+		element('markers').append(label)
+		return { label, point }
+	})
+	const direction = new T.Vector3()
+	function look(x: number, y: number) {
+		const speed = aiming ? 0.00128 : 0.0022
+		yaw -= x * speed
+		pitch = T.MathUtils.clamp(pitch - y * speed, -1.47, 1.47)
+		camera.rotation.set(pitch, yaw, 0)
+	}
+	/** How far a sound sits to the left (-) or right (+), kept in both ears. */
+	function side(position: T.Vector3) {
+		const local = camera.worldToLocal(position.clone())
+		return (0.7 * local.x) / Math.max(1, local.length())
+	}
+	function shoot() {
+		if (!run.health) return
+		if (!run.shells) {
+			if (!run.reload && !play('dry-fire', 0.7)) tone(230, 70, 0.07, 0.14)
+			reload(run)
+			return
+		}
+		const reserve = run.reserve
+		const targets = [...run.drones]
+		const impacts = fire(run, camera.getWorldDirection(direction), aiming)
+		if (!impacts) return
+		if (run.reserve > reserve) tone(680, 1240, 0.24, 0.16, 0.38)
+		shotgun()
+		for (const { position, hit, robot } of impacts)
+			scatter(position, hit ? 22 : robot ? 9 : 4)
+		const struck = new Set(impacts.flatMap(({ robot }) => robot ?? []))
+		for (const robot of struck) {
+			hitTime = 0.25
+			if (robot.health > 0)
+				ricochet(robot.position.distanceTo(run.player), side(robot.position))
+		}
+		react()
+		for (const drone of targets) {
+			if (run.drones.includes(drone)) continue
+			hitTime = 0.25
+			explode(drone.position, drone.dive)
+			explosion(drone.position.distanceTo(run.player), side(drone.position))
+		}
+		look(0, -14)
+	}
+	/** Turn events from the simulation into sound, dust, blood and light. */
+	function react() {
+		for (const { type, robot, end, hit } of run.events.splice(0)) {
+			const { position, kind } = robot
+			const heavy = kind === 'sentinel'
+			const distance = position.distanceTo(run.player)
+			const middle = position.clone()
+			middle.y += heavy ? 1.3 : 0.5
+			const pan = side(middle)
+			if (type === 'land') {
+				landing(heavy, distance, pan)
+				thud(position, heavy ? 1 : 0.45)
+			}
+			if (type === 'step') {
+				footfall(heavy, distance, pan)
+				if (heavy) thud(position, 0.09)
+			}
+			if (type === 'crouch') snarl(distance, pan)
+			if (type === 'leap') leap(distance, pan)
+			if (type === 'bite') {
+				snap()
+				wound(middle)
+			}
+			if (type === 'aim') charge(distance, pan)
+			if (type === 'shot' && end) {
+				gunshot(distance, pan)
+				if (!hit) play('bullet-miss', 0.7, { delay: 0.03 })
+				const from = rifle(robot, end, Boolean(hit))
+				if (hit) wound(from ?? middle)
+			}
+			if (type === 'down') {
+				explode(middle, undefined, heavy ? 0.5 : 0.34)
+				explosion(distance + (heavy ? 5 : 9), pan)
+				if (heavy)
+					play('sentinel-down', 1 / (1 + distance * 0.12), { pan, delay: 0.15 })
+			}
+		}
+	}
+	function stop(paused: boolean) {
+		state = paused ? 'paused' : 'over'
+		keys.clear()
+		aiming = false
+		edgeTurn = 0
+		cancelAnimationFrame(frameId)
+		quiet()
+		if (document.pointerLockElement === world) document.exitPointerLock()
+		hud.hidden = true
+		menu.hidden = false
+		element('title').textContent = paused
+			? 'Paused'
+			: run.won
+				? 'Extracted'
+				: 'Signal lost'
+		element('brief').textContent =
+			run.time.toFixed(1) +
+			' s   /   ' +
+			run.kills +
+			' destroyed   /   ' +
+			run.shots +
+			(run.shots === 1 ? ' shell fired' : ' shells fired')
+		element('quit').hidden = false
+		// After a finished run, the main button already starts a new one.
+		element('restart').hidden = !paused
+		element('difficulty').hidden = paused
+		action.textContent = paused ? 'Resume' : 'Retry'
+		if (run.won && (!best || run.time < best)) {
+			best = run.time
+			showBest()
+			try {
+				localStorage.setItem('dead-air-best', String(best))
+			} catch {
+				element('best').textContent += ' · Session only'
+			}
+		}
+	}
+	function begin() {
+		enableSound()
+		if (state !== 'paused') {
+			run = startRun(DIFFICULTIES[difficulty])
+			yaw = stride = collapse = hitTime = 0
+			pitch = 0.055
+			look(0, 0)
+			message('Hold E at both switches  ·  R to reload', 4)
+		}
+		state = 'active'
+		menu.hidden = true
+		hud.hidden = false
+		lastTime = performance.now()
+		if (world.requestPointerLock) {
+			world
+				.requestPointerLock()
+				?.catch(() =>
+					message('Mouse to look  ·  E for power  ·  R to reload', 3),
+				)
+		}
+		frameId = requestAnimationFrame(frame)
+	}
+	function restart() {
+		if (state !== 'paused') return
+		state = 'over'
+		begin()
+	}
+	button.onclick = begin
+	element('restart').onclick = restart
+	document.addEventListener('pointerlockchange', () => {
+		if (!document.pointerLockElement && state === 'active') stop(true)
+	})
+	window.addEventListener('blur', () => {
+		if (state === 'active') stop(true)
+	})
+	window.addEventListener('keydown', (event) => {
+		if (guide?.open) return
+		if (event.repeat) return
+		const key = event.code
+		if (key === 'KeyM') mute()
+		if (key === 'KeyF') void fullscreen()
+		if (key === 'KeyR' && state === 'paused') {
+			restart()
+			return
+		}
+		if (state !== 'active') return
+		keys.add(key)
+		if (key === 'KeyR' && run.health && reload(run)) burst(3300, 0.12, 0.18)
+		if (key === 'KeyP' || key === 'Escape') stop(true)
+		if (key === 'KeyJ') shoot()
+	})
+	window.addEventListener('keyup', (event) => keys.delete(event.code))
+	world.oncontextmenu = (e) => e.preventDefault()
+	world.onmousedown = (e) => {
+		if (state !== 'active') return
+		if (e.button === 2) aiming = true
+		if (e.button === 0) shoot()
+	}
+	window.addEventListener('mouseup', (event) => {
+		if (event.button === 2) aiming = false
+	})
+	document.addEventListener('mousemove', (event) => {
+		if (state !== 'active') return
+		const locked = document.pointerLockElement === world
+		const speed = locked ? 1 : 1.55
+		look(event.movementX * speed, event.movementY * speed)
+		edgeTurn = 0
+		if (!locked) {
+			if (event.clientX < 10) edgeTurn = -1
+			if (event.clientX > innerWidth - 10) edgeTurn = 1
+		}
+	})
+	function axis(plus: string, minus: string) {
+		return Number(keys.has(plus)) - Number(keys.has(minus))
+	}
+	world.onmouseleave = () => {
+		edgeTurn = 0
+	}
+	function tick(dt: number) {
+		look(
+			(axis('ArrowRight', 'ArrowLeft') + edgeTurn) * dt * 830,
+			axis('ArrowDown', 'ArrowUp') * dt * 830,
+		)
+		const movement = new T.Vector3(
+			axis('KeyD', 'KeyA'),
+			0,
+			axis('KeyS', 'KeyW'),
+		).normalize()
+		const speed = aiming
+			? 2.45
+			: keys.has('ShiftLeft') || keys.has('ShiftRight')
+				? SPRINT_SPEED
+				: 3.85
+		const previous = run.player.clone()
+		movePlayer(
+			run,
+			movement
+				.applyAxisAngle(new T.Vector3(0, 1, 0), yaw)
+				.multiplyScalar(dt * speed),
+		)
+		const distance = run.player.distanceTo(previous)
+		// People lengthen their stride to go faster more than they quicken it:
+		// about 2 steps a second while aiming, 2.4 at a walk, 3.2 at a sprint.
+		const pace = distance / dt
+		const cadence = pace > 0.2 ? 1.25 + 0.31 * pace : 0
+		const before = stride
+		stride += Math.PI * cadence * dt
+		// The camera is lowest a quarter step before each multiple of pi.
+		if (
+			Math.floor(stride / Math.PI + 0.25) !==
+			Math.floor(before / Math.PI + 0.25)
+		) {
+			const effort = (0.5 + pace * 0.08) * (0.85 + Math.random() * 0.3)
+			if (!play('player-step', 0.3 * effort, { cutoff: 3200 }))
+				burst(390, 0.19, 0.3 * effort)
+		}
+		const { health, reserve, shells, drones, holdIndex, gateTime } = run
+		update(run, dt, keys.has('KeyE'))
+		if (run.reserve > reserve) {
+			message('+' + (run.reserve - reserve) + ' shells')
+			if (!play('ammo-pickup', 0.45)) tone(490, 820, 0.14, 0.14)
+		}
+		if (run.shells > shells && !play('shell-load', 0.4)) burst(3100, 0.14, 0.32)
+		strain(run.holdIndex >= 0 && run.hold > 0)
+		if (holdIndex >= 0 && run.powered[holdIndex]) {
+			if (!play('power-restored', 0.6)) tone(530, 940, 0.38, 0.24)
+			message('Power restored  /  ' + (holdIndex ? 'B' : 'A'))
+		}
+		if (gateTime > 2 && run.gateTime <= 2 && !play('gate-open', 0.7)) {
+			burst(350, 1.52, 0.64)
+			tone(150, 47, 1.85, 0.44)
+		}
+		if (run.health < health) {
+			const blast = drones.some(
+				(drone) =>
+					!run.drones.includes(drone) &&
+					drone.position.distanceTo(run.player) < 1,
+			)
+			impact(run.health, blast)
+		}
+		for (const drone of drones) {
+			if (drone.dive && drone.cue !== 'launch') {
+				drone.cue = 'launch'
+				dive(drone.position.distanceTo(run.player), side(drone.position))
+			} else if (drone.attackIn <= 1 && !drone.cue) {
+				drone.cue = 'warning'
+				spool(drone.position.distanceTo(run.player), side(drone.position))
+			}
+			if (!run.drones.includes(drone)) {
+				const distance = drone.position.distanceTo(run.player)
+				if (run.health < health && distance < 1) wound(drone.position)
+				explode(drone.position, drone.dive)
+				explosion(distance, side(drone.position))
+			}
+		}
+		react()
+		hitTime -= dt
+		toastTime -= dt
+	}
+	function updateHud() {
+		const active = run.powered.filter(Boolean).length
+		const mission =
+			active < 2
+				? 'Restore power   ' + active + ' / 2'
+				: run.gateTime > 0
+					? 'Gate opening   ' + Math.ceil(run.gateTime) + 's'
+					: 'Extract at gate 07'
+		element('mission').textContent = mission
+		const remaining = enemiesLeft(run)
+		const bonus = earnedWaveBonus(run)
+		const flying = remaining === run.drones.length
+		const wave = element('wave')
+		wave.classList.toggle('bonus', bonus > 0)
+		if (remaining) {
+			const number = String(run.wave).padStart(2, '0')
+			wave.textContent = `Wave ${number}  /  ${remaining} ${flying ? 'drone' : 'hostile'}${remaining === 1 ? '' : 's'}`
+		} else {
+			const result = bonus
+				? `Clean sweep +${bonus} shell${bonus === 1 ? '' : 's'}`
+				: 'Wave over'
+			wave.textContent = `${result}  /  Next in ${run.spawnIn.toFixed(1)}s`
+		}
+		element('health').textContent = String(run.health)
+		element('health').style.color = run.health < 35 ? '#ff6439' : ''
+		element('shells').textContent = String(run.shells).padStart(2, '0')
+		element('reserve').textContent = String(run.reserve).padStart(2, '0')
+		element('reticle').classList.toggle('hit', hitTime > 0)
+		element('reticle').classList.toggle('aim', aiming)
+		let prompt = toastTime > 0 ? toast : ''
+		if (!run.shells)
+			prompt = run.reserve
+				? 'R   /   Reload'
+				: 'Out of shells   /   Keep moving'
+		if (run.reload) prompt = 'Reloading'
+		if (run.holdIndex >= 0)
+			prompt =
+				'Hold E   /   Power ' +
+				(run.holdIndex ? 'B' : 'A') +
+				'   ' +
+				Math.floor(run.hold * 100) +
+				'%'
+		element('prompt').textContent = prompt
+		const targets: { x: number; y: number }[] = []
+		const threat = element('threat')
+		threat.hidden = true
+		let urgent = Infinity
+		let nearest = Infinity
+		let pan = 0
+		for (const drone of run.drones) {
+			const local = camera.worldToLocal(drone.position.clone())
+			const distance = local.length()
+			if (distance < nearest) {
+				nearest = distance
+				pan = local.x / Math.max(distance, 0.01)
+			}
+			const screen = drone.position.clone().project(camera)
+			if (local.z < 0 && Math.abs(screen.x) <= 1 && Math.abs(screen.y) <= 1) {
+				targets.push({ x: 50 + screen.x * 50, y: 50 - screen.y * 50 })
+				continue
+			}
+			if (drone.attackIn > 2 || drone.attackIn >= urgent) continue
+			// A missed dive can keep flying while the next attacker is lining up.
+			if (
+				drone.dive &&
+				drone.dive.dot(run.player.clone().sub(drone.position)) <= 0
+			)
+				continue
+			urgent = drone.attackIn
+			threat.hidden = false
+			threat.style.transform =
+				'translate(-50%,-50%) rotate(' + Math.atan2(local.x, -local.z) + 'rad)'
+		}
+		for (const robot of robots(run)) {
+			const middle = robot.position.clone()
+			middle.y += robot.kind === 'sentinel' ? 1.2 : 0.5
+			const local = camera.worldToLocal(middle.clone())
+			const screen = middle.project(camera)
+			if (local.z < 0 && Math.abs(screen.x) <= 1 && Math.abs(screen.y) <= 1) {
+				targets.push({ x: 50 + screen.x * 50, y: 50 - screen.y * 50 })
+				continue
+			}
+			const attacking = ['crouch', 'leap', 'aim', 'burst'].includes(robot.state)
+			const close = robot.kind === 'hound' && local.length() < 6
+			const urgency = attacking ? 0 : close ? 1.5 : Infinity
+			if (urgency >= urgent) continue
+			urgent = urgency
+			threat.hidden = false
+			threat.style.transform =
+				'translate(-50%,-50%) rotate(' + Math.atan2(local.x, -local.z) + 'rad)'
+		}
+		rotor(Math.min(1, 7 / nearest), pan, run.time)
+		surroundings(run.health)
+		markers.forEach(({ label, point: fixed }, i) => {
+			const drop = run.drops[i - 5]
+			const point = fixed ?? drop?.position.clone().setY(0.6)
+			if (!point) {
+				label.hidden = true
+				return
+			}
+			const meters = point.distanceTo(run.player)
+			label.hidden =
+				i === 4
+					? active < 2
+					: i >= 5
+						? meters > 14
+						: i < 2
+							? run.powered[i]
+							: run.collected[i - 2] || meters > 12
+			if (label.hidden) return
+			const local = camera.worldToLocal(point.clone())
+			const p = point.clone().project(camera)
+			const behind = local.z >= 0
+			if (i >= 2 && i !== 4 && (behind || Math.abs(p.x) > 1)) {
+				label.hidden = true
+				return
+			}
+			const side = behind ? (local.x < 0 ? -1 : 1) : p.x
+			const left = T.MathUtils.clamp(50 + side * 50, 7, 93)
+			const top = T.MathUtils.clamp(behind ? 64 : 42 - p.y * 50, 16, 81)
+			label.style.left = left + '%'
+			label.style.top = top + '%'
+			const overlaps = targets.some(
+				(target) =>
+					Math.abs(target.x - left) < 6 && Math.abs(target.y - top) < 5,
+			)
+			label.style.opacity = overlaps ? '0.14' : ''
+			const name = ['A', 'B', '+4', '+4', 'Exit'][i] ?? '+' + drop.shells
+			label.textContent =
+				(side <= -1 ? '‹ ' : '') +
+				name +
+				'  ' +
+				Math.ceil(meters) +
+				'm' +
+				(side >= 1 ? ' ›' : '')
+		})
+	}
+	function frame(time: number) {
+		if (state !== 'active') return
+		const dt = Math.min(0.1, Math.max(0, (time - lastTime) / 1000))
+		lastTime = time
+		const steps = Math.max(1, Math.ceil(dt * 90))
+		for (let i = 0; i < steps && run.health; i++) {
+			tick(dt / steps)
+			if (run.won) {
+				stop(false)
+				return
+			}
+		}
+		if (!run.health) {
+			collapse += dt
+			rotor(0, 0, 0)
+			if (collapse > 1.7) {
+				stop(false)
+				return
+			}
+		}
+		draw(run, dt, aiming, stride)
+		updateHud()
+		frameId = requestAnimationFrame(frame)
+	}
+	draw(run, 0, false, 0)
+	action.textContent = 'Start run'
+	button.disabled = false
+}
+
+boot(canvas, start).catch((error) => {
+	action.textContent = 'Unable to load'
+	start.classList.add('failed')
+	element('brief').textContent = 'Check WebGL 2 support and reload the page.'
+	console.error(error)
+})

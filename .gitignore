@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.computesdk-local
+.DS_Store
+
+# Old local backup
+dead-air-drone-arcade/
+dead-air-drone-arcade.tgz
