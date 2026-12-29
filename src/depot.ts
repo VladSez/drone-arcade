@@ -3,7 +3,8 @@ import { HDRLoader } from 'three/addons/loaders/HDRLoader.js'
 import { scanned, texture } from './materials.ts'
 import { dirtyGlass } from './glass.ts'
 import { Reflector } from 'three/addons/objects/Reflector.js'
-import { box, combine, glow, cylinder, line } from './models.ts'
+import { box, combine, cylinder, line } from './models.ts'
+import { makeAmmoCase, makeStation } from './equipment.ts'
 import { COVER } from './arena.ts'
 import { CACHE, SWITCHES } from './simulation.ts'
 
@@ -544,31 +545,15 @@ export async function makeDepot(
 	combine(gate)
 	scene.add(gate)
 	const switches = SWITCHES.map((p, i) => {
-		const s = i === 0 ? 1 : -1
-		box(architecture, yellow, p.x, p.y, p.z, 0.36, 1.45, 1.04)
-		box(architecture, black, p.x + s * 0.18, p.y, p.z, 0.1, 1.1, 0.81)
-		sign(
-			architecture,
-			i ? 'B' : 'A',
-			0.71,
-			0.71,
-			p.x + s * 0.25,
-			1.64,
-			p.z,
-			(s * Math.PI) / 2,
-			'#262724',
-		)
-		const light = new T.PointLight(0xff721b, 4, 4)
-		light.position.set(p.x + s * 0.55, p.y - 0.2, p.z)
-		scene.add(light)
-		const beacon = glow(scene, 0xff6a00, 1.7, p.x + s * 0.32, 1.2, p.z)
-		return { light, beacon }
+		const station = makeStation(i ? 'B' : 'A')
+		station.group.position.copy(p)
+		station.group.rotation.y = i ? -Math.PI / 2 : Math.PI / 2
+		scene.add(station.group)
+		return station
 	})
+	const ammo = makeAmmoCase()
 	const crates = CACHE.map((p) => {
-		const group = new T.Group()
-		box(group, paint, 0, 0, 0, 0.72, 0.38, 0.42, 0.04)
-		box(group, black, 0, 0.16, 0, 0.76, 0.07, 0.44)
-		box(group, lamp, 0, 0.06, 0, 0.12, 0.11, 0.44)
+		const group = ammo.clone()
 		group.position.set(p.x, 0.21, p.z)
 		scene.add(group)
 		return group

@@ -35,7 +35,8 @@ export const SWITCHES = [
 	new Vector3(-11.4, 1.45, -8),
 	new Vector3(11.4, 1.45, 0),
 ]
-export const CACHE = [new Vector3(-6, 1, 9.5), new Vector3(6, 1, -4.5)]
+// Keep the cases and their markers clear of the inner rails at x = ±6.21.
+export const CACHE = [new Vector3(-5.64, 1, 9.5), new Vector3(5.64, 1, -4.5)]
 export const EXIT = new Vector3(0, 1.65, -17.5)
 export const DIFFICULTIES = ['Normal', 'Veteran', 'Rookie'] as const
 export type Difficulty = (typeof DIFFICULTIES)[number]
