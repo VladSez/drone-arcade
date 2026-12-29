@@ -80,6 +80,10 @@ function showBest() {
 		element('best').textContent = 'Best escape  ' + best.toFixed(1) + 's'
 }
 showBest()
+/** Pads a changing number so the centred text around it stays still. */
+function figures(value: number, width: number) {
+	return String(value).padStart(width, '\u00a0')
+}
 function message(text: string, seconds = 1.5) {
 	toast = text
 	toastTime = seconds
@@ -257,11 +261,17 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 		enableSound()
 		if (state !== 'paused') {
 			run = startRun(DIFFICULTIES[difficulty])
+			// The first step brings in the first wave, ready for the display.
+			update(run, 1 / 90)
 			yaw = stride = collapse = hitTime = 0
 			pitch = 0.055
 			look(0, 0)
 			message('Hold E at both switches  ·  R to reload', 4)
 		}
+		// Fill in the display before showing it. The first frame of a run can be
+		// slow, and an empty display would jump into shape afterwards.
+		draw(run, 0, aiming, stride)
+		updateHud()
 		state = 'active'
 		menu.hidden = true
 		hud.hidden = false
@@ -452,7 +462,7 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 				'Hold E   /   Power ' +
 				(run.holdIndex ? 'B' : 'A') +
 				'   ' +
-				Math.floor(run.hold * 100) +
+				figures(Math.floor(run.hold * 100), 3) +
 				'%'
 		element('prompt').textContent = prompt
 		const targets: { x: number; y: number }[] = []
@@ -544,7 +554,7 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 				(side <= -1 ? '‹ ' : '') +
 				name +
 				'  ' +
-				Math.ceil(meters) +
+				figures(Math.ceil(meters), 2) +
 				'm' +
 				(side >= 1 ? ' ›' : '')
 		})

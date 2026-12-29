@@ -222,6 +222,9 @@ form button:hover,
 	letter-spacing: 0.06em;
 }
 #difficulty b {
+	/* As wide as Veteran, so the arrow stays put. */
+	min-width: calc(7ch + 7 * 0.06em);
+	text-align: left;
 	color: #fff;
 	font-weight: 500;
 }
