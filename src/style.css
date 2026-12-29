@@ -121,6 +121,10 @@ footer,
 		transparent 6px 10px
 	);
 }
+.kicker b {
+	font-weight: 500;
+	text-transform: uppercase;
+}
 .kicker span {
 	width: 32px;
 	height: 1px;
@@ -236,6 +240,92 @@ form button:hover,
 #restart:hover,
 #quit:hover {
 	color: var(--hot);
+}
+.more {
+	display: flex;
+	flex-wrap: wrap;
+	column-gap: 32px;
+}
+.report h1 {
+	font-size: min(11.25vw, 16vh);
+	margin-top: 0.1em;
+}
+.report p {
+	margin: 1.6vh 0 3vh;
+}
+/* The left side carries more text than the title screen, so darken it more. */
+.report:before {
+	content: '';
+	position: absolute;
+	inset: 0;
+	background: linear-gradient(90deg, #03090ab3, #04080980 38%, transparent 62%);
+}
+.report > * {
+	z-index: 1;
+}
+#stats {
+	color: #c5c6c0;
+	font-size: clamp(11px, 0.9vw, 15px);
+	letter-spacing: 0.08em;
+	text-shadow: 0 1px 5px #000;
+	white-space: nowrap;
+	margin-bottom: 4vh;
+}
+.figures,
+.downed {
+	display: flex;
+	column-gap: clamp(24px, 3.3vw, 56px);
+}
+.figures {
+	margin-bottom: 3vh;
+}
+#stats strong {
+	color: #f6f1df;
+	font-variant-numeric: tabular-nums;
+	letter-spacing: 0;
+	line-height: 1;
+}
+.figures strong {
+	display: block;
+	font-size: clamp(34px, min(8.3vh, 9vw), 88px);
+	text-transform: none;
+	margin-bottom: 0.15em;
+}
+.figures small {
+	font-size: 0.47em;
+	margin-left: 0.17em;
+	color: #c5c6c0;
+}
+.downed > div {
+	display: grid;
+	grid-template-columns: auto auto;
+	justify-content: start;
+	align-items: center;
+	gap: 1vh 12px;
+}
+.downed strong {
+	font-size: clamp(26px, min(5.7vh, 8vw), 60px);
+}
+.downed span {
+	grid-column: 1 / -1;
+}
+.downed svg {
+	width: auto;
+	height: clamp(26px, min(5.7vh, 8vw), 60px);
+	fill: #f6f1df;
+	stroke: none;
+}
+.downed circle {
+	fill: var(--hot);
+}
+.downed .none svg {
+	opacity: 0.35;
+}
+.downed .none circle {
+	fill: #0b1112;
+}
+#stats .none strong {
+	color: #9a9d98;
 }
 footer {
 	position: absolute;
@@ -427,6 +517,9 @@ strong {
 	h1 {
 		font-size: 21vw;
 	}
+	.report h1 {
+		font-size: min(19vw, 16vh);
+	}
 	.panel {
 		filter: drop-shadow(0 0 14px #000);
 	}
@@ -442,6 +535,25 @@ strong {
 		margin: 2vh 0;
 	}
 	#difficulty {
+		margin-top: 0;
+	}
+	/* No room to stack: put both rows side by side, and darken behind them. */
+	.report:before {
+		background: linear-gradient(90deg, #03090ab3, #040809a6 75%, transparent);
+	}
+	#stats {
+		display: flex;
+		align-items: flex-end;
+		column-gap: 40px;
+	}
+	.figures {
+		margin: 0;
+	}
+	.figures strong {
+		font-size: 30px;
+	}
+	.report #restart,
+	.report #quit {
 		margin-top: 0;
 	}
 }

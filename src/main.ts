@@ -220,6 +220,44 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 			}
 		}
 	}
+	/** One line on how close the run is, or was, to an escape. */
+	function outlook(paused: boolean) {
+		if (run.won) {
+			if (!best) return 'First escape'
+			const gap = (run.time - best).toFixed(1)
+			if (Number(gap) === 0) return 'Level with your best'
+			return run.time < best
+				? `New best, ${gap.slice(1)} s faster`
+				: `${gap} s off your best`
+		}
+		const active = run.powered.filter(Boolean).length
+		if (active < 2) return `${active} of 2 power boxes restored`
+		if (!run.gateTime) return paused ? 'Gate 07 is open' : 'Gate 07 was open'
+		return paused
+			? `Gate opens in ${Math.ceil(run.gateTime)} s`
+			: `${Math.max(0.1, run.gateTime).toFixed(1)} s before the gate opened`
+	}
+	function showStats(paused: boolean) {
+		const { time, kills, shots, hits, downed } = run
+		menu.classList.add('report')
+		element('mode').textContent = run.difficulty
+		element('brief').textContent = outlook(paused)
+		element('time').textContent = time.toFixed(1)
+		element('kills').textContent = String(kills)
+		element('accuracy').textContent = shots
+			? String(Math.round((100 * hits) / shots))
+			: '–'
+		element('percent').hidden = !shots
+		element('hits').textContent = shots
+			? `${hits} of ${shots} hit`
+			: 'No shells fired'
+		for (const kind of ['drone', 'hound', 'sentinel'] as const) {
+			const count = element(kind + 's')
+			count.textContent = String(downed[kind])
+			count.parentElement?.classList.toggle('none', !downed[kind])
+		}
+		element('stats').hidden = false
+	}
 	function stop(paused: boolean) {
 		state = paused ? 'paused' : 'over'
 		keys.clear()
@@ -235,13 +273,7 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 			: run.won
 				? 'Extracted'
 				: 'Signal lost'
-		element('brief').textContent =
-			run.time.toFixed(1) +
-			' s   /   ' +
-			run.kills +
-			' destroyed   /   ' +
-			run.shots +
-			(run.shots === 1 ? ' shell fired' : ' shells fired')
+		showStats(paused)
 		element('quit').hidden = false
 		// After a finished run, the main button already starts a new one.
 		element('restart').hidden = !paused

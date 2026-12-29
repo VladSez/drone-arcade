@@ -52,7 +52,10 @@ export function startRun(difficulty: Difficulty) {
 		health: 100,
 		time: 0,
 		kills: 0,
+		downed: { drone: 0, hound: 0, sentinel: 0 },
 		shots: 0,
+		/** Shells with at least one pellet on an enemy. */
+		hits: 0,
 		shells: CAPACITY,
 		reserve: difficulty === 'Rookie' ? 13 : 7,
 		reload: 0,
@@ -237,6 +240,7 @@ export function fire(run: Run, direction: Vector3, aiming: boolean) {
 		}
 		if (hit) {
 			run.kills++
+			run.downed.drone++
 			run.waveKills++
 			run.drones.splice(run.drones.indexOf(hit), 1)
 			if (!enemiesLeft(run)) finishWave(run)
@@ -252,9 +256,11 @@ export function fire(run: Run, direction: Vector3, aiming: boolean) {
 		const damage = Math.min(body, MAX_BODY_DAMAGE) + weak
 		if (!damageRobot(run, robot, damage)) continue
 		run.kills++
+		run.downed[robot.kind]++
 		run.waveKills++
 		if (!enemiesLeft(run)) finishWave(run)
 	}
+	if (impacts.some(({ hit, robot }) => hit || robot)) run.hits++
 	return impacts
 }
 

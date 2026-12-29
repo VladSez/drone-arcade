@@ -31,9 +31,22 @@ test('a centered blast drops a drone, costs one shell and requires cycling', () 
 	const direction = run.drones[0].position.clone().sub(run.player).normalize()
 	assert.ok(fire(run, direction, true)?.some((impact) => impact.hit))
 	assert.equal(run.kills, 1)
+	assert.equal(run.downed.drone, 1)
 	assert.equal(run.shells, 4)
 	assert.equal(fire(run, direction, false), undefined)
 	assert.equal(run.shells, 4)
+})
+
+test('a shell counts as one hit however many pellets land, and a miss as none', () => {
+	const run = startRun('Normal')
+	advance(run, 1)
+	const direction = run.drones[0].position.clone().sub(run.player).normalize()
+	fire(run, direction.clone().negate(), true)
+	assert.deepEqual([run.shots, run.hits], [1, 0])
+	advance(run, 1)
+	direction.copy(run.drones[0].position).sub(run.player).normalize()
+	fire(run, direction, true)
+	assert.deepEqual([run.shots, run.hits], [2, 1])
 })
 
 test('shooting interrupts a single-shell reload without losing reserve shells', () => {
@@ -292,6 +305,7 @@ test('a hound bites a still player, misses a sidestep and dies to one shell', ()
 	shootAt(shot, target, 0.55)
 	assert.equal(shot.hounds.length, 0)
 	assert.equal(shot.kills, 1)
+	assert.equal(shot.downed.hound, 1)
 	assert.equal(shot.wrecks.length, 1)
 })
 
@@ -304,6 +318,7 @@ test('a sentinel takes three body shots or one close headshot and drops shells',
 		body.cooldown = 0
 	}
 	assert.equal(body.kills, 1)
+	assert.deepEqual([body.downed.sentinel, body.hits], [1, 3])
 	const reserve = body.reserve
 	body.player.set(0, 1.66, 5.5)
 	advance(body, 0.02)
