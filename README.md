@@ -20,7 +20,7 @@ Use Node 24 and pnpm 10. Run `pnpm install --frozen-lockfile` and `pnpm dev`, th
 
 A briefing explains the three objectives and the controls before each run. Nothing moves until you press Start run. During play, a checklist in the top left highlights the current objective.
 
-A warning appears for four seconds when one more drone hit would end the run, and again when you are down to three shells, counting loaded and spare. After that, the health or ammo panel stays orange. The low ammo warning gives the distance to the nearest shells and marks the remaining cases at any range.
+A warning appears for four seconds when one more drone hit would end the run, and again when you are down to three shells, counting loaded and spare. After that, the health or ammo panel stays orange. While ammo is low, the remaining cases are marked at any range.
 
 The first drone comes alone, then a pair, then two hounds. The first restored switch brings a sentinel, and mixed groups of up to three attack while the gate opens. Destroy a whole group to earn a shell for every enemy after the first. Use the countdown between waves to reload.
 

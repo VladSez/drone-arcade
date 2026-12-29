@@ -6,7 +6,9 @@ import {
 	drop,
 	robots,
 	strike,
+	type Enemy,
 	type Hound,
+	hurt,
 	type Robot,
 	type RobotEvent,
 	type Sentinel,
@@ -51,6 +53,7 @@ export function startRun(difficulty: Difficulty) {
 	return {
 		difficulty,
 		health: 100,
+		killer: undefined as Enemy | undefined,
 		time: 0,
 		kills: 0,
 		downed: { drone: 0, hound: 0, sentinel: 0 },
@@ -191,22 +194,6 @@ export function lowAmmo(run: Run) {
 	return run.shells + run.reserve <= 3
 }
 
-/** The closest shells on the floor, in a case or left by a sentinel. */
-export function nearestShells(run: Run) {
-	const { x, z } = run.player
-	const cases = CACHE.filter((_, i) => !run.collected[i])
-	return [
-		...cases.map((position) => ({ position, dropped: false })),
-		...run.drops.map(({ position }) => ({ position, dropped: true })),
-	]
-		.map(({ position, dropped }) => ({
-			dropped,
-			distance: Math.hypot(x - position.x, z - position.z),
-		}))
-		.sort((a, b) => a.distance - b.distance)
-		.at(0)
-}
-
 /** The pump action must finish before the next shell can be inserted. */
 export function reload(run: Run) {
 	if (run.reload > 0 || run.shells === CAPACITY || !run.reserve) return false
@@ -337,7 +324,7 @@ function advanceDrone(run: Run, drone: Drone, dt: number) {
 	if (distanceToCover(ray) <= travel) return false
 	position.addScaledVector(drone.dive, dt)
 	if (position.distanceTo(run.player) > 0.88) return true
-	run.health = Math.max(0, run.health - PACING[run.difficulty].damage)
+	hurt(run, PACING[run.difficulty].damage, 'drone')
 	return false
 }
 

@@ -640,23 +640,24 @@ kbd {
 /* A warning announces itself in the middle, then the panel stays lit. */
 #alerts {
 	left: 50%;
-	bottom: 15%;
+	bottom: 12%;
 	display: grid;
-	gap: 8px;
-	width: min(43em, 92vw);
+	justify-items: center;
+	gap: 6px;
 	transform: translateX(-50%);
 	text-transform: none;
 }
 .alert {
 	display: flex;
-	background: #070c0df0;
-	box-shadow: 0 6px 24px #000a;
+	align-items: stretch;
+	background: #070c0dd9;
+	white-space: nowrap;
 	animation: arrive 0.18s ease-out;
 }
 @keyframes arrive {
 	from {
 		opacity: 0;
-		transform: translateY(10px);
+		transform: translateY(6px);
 	}
 }
 @media (prefers-reduced-motion: reduce) {
@@ -665,37 +666,45 @@ kbd {
 	}
 }
 .alert strong {
-	flex: none;
 	display: grid;
 	place-items: center;
-	width: 6.8em;
-	padding: 0.4em;
+	padding: 0.42em 0.6em;
 	background: var(--hot);
 	color: #120804;
-	font-size: 2.05em;
+	font-size: 1.1em;
+	letter-spacing: 0.02em;
 	line-height: 1;
 	text-shadow: none;
-}
-.alert p {
-	margin: 0;
-	padding: 0.65em 1.2em;
-	color: #d5d0bf;
-	font: inherit;
-	font-size: 1.15em;
-	line-height: 1.45;
-}
-.alert b,
-.alert span {
-	display: block;
-}
-.alert b {
-	color: #f6f1df;
-	font-weight: 500;
 }
 #ammo.low,
 #vitals.low {
 	background: linear-gradient(170deg, #5a1e0ce8, #1c0a05f2);
 	border-color: var(--hot);
+}
+#death {
+	top: 38%;
+	left: 50%;
+	display: grid;
+	justify-items: center;
+	gap: 14px;
+	transform: translate(-50%, -50%);
+	white-space: nowrap;
+	animation: fade 0.4s ease-out;
+}
+@keyframes fade {
+	from {
+		opacity: 0;
+	}
+}
+#death strong {
+	color: var(--hot);
+	font-size: clamp(56px, 7.5vw, 130px);
+	line-height: 1;
+}
+#death span {
+	padding: 6px 14px;
+	background: #070c0dd9;
+	font-size: 1.25em;
 }
 .low strong {
 	color: #ff8a5c;
@@ -859,8 +868,7 @@ kbd {
 	outline-offset: 3px;
 }
 @media (max-width: 760px), (max-height: 560px) {
-	.pin,
-	.alert span {
+	.pin {
 		display: none;
 	}
 }

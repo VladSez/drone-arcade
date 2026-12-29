@@ -168,8 +168,11 @@ function walk(
 		emit(run, { type: 'step', robot })
 }
 
-function hurt(run: Run, damage: number) {
+export type Enemy = Robot['kind'] | 'drone'
+export function hurt(run: Run, damage: number, enemy: Enemy) {
+	if (!run.health) return
 	run.health = Math.max(0, run.health - damage)
+	if (!run.health) run.killer = enemy
 }
 
 function advanceHound(run: Run, hound: Hound, dt: number) {
@@ -242,7 +245,7 @@ function advanceHound(run: Run, hound: Hound, dt: number) {
 	if (!hound.bitten && distance < 0.78) {
 		hound.bitten = true
 		hound.leap.multiplyScalar(0.25)
-		hurt(run, bite)
+		hurt(run, bite, 'hound')
 		emit(run, { type: 'bite', robot: hound })
 	}
 	if (t === 1) {
@@ -354,7 +357,7 @@ function advanceSentinel(run: Run, sentinel: Sentinel, dt: number) {
 	if (sentinel.rounds < 3 && sentinel.timer >= next) {
 		const { end, hit } = trace(run, sentinel, (sentinel.rounds - 1) * 0.012)
 		sentinel.rounds++
-		if (hit) hurt(run, round)
+		if (hit) hurt(run, round, 'sentinel')
 		emit(run, { type: 'shot', robot: sentinel, end, hit })
 	}
 	if (sentinel.timer > 0.62) enter(sentinel, 'walk')

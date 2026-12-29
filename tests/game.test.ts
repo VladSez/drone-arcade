@@ -12,7 +12,6 @@ import {
 	lowAmmo,
 	lowHealth,
 	movePlayer,
-	nearestShells,
 	reload,
 	startRun,
 	update,
@@ -103,20 +102,6 @@ test('ammo is low at three shells, counting loaded and spare', () => {
 	assert.equal(lowAmmo(run), true)
 })
 
-test('the nearest shells can be a case or a drop, until all are collected', () => {
-	const run = startRun('Normal')
-	run.player.copy(CACHE[0]).add(new Vector3(3, 0, 4))
-	assert.deepEqual(nearestShells(run), { dropped: false, distance: 5 })
-	run.drops.push({
-		position: run.player.clone().add(new Vector3(2, 0, 0)),
-		shells: 4,
-	})
-	assert.equal(nearestShells(run)?.dropped, true)
-	run.drops = []
-	run.collected = [true, true]
-	assert.equal(nearestShells(run), undefined)
-})
-
 test('crates stop the player, pellets and diving drones', () => {
 	const run = startRun('Normal')
 	advance(run, 0.01)
@@ -137,6 +122,7 @@ test('a committed dive can be dodged, and standing still is lethal', () => {
 	const idle = startRun('Normal')
 	advance(idle, 17)
 	assert.equal(idle.health, 0)
+	assert.equal(idle.killer, 'drone')
 	const run = startRun('Normal')
 	advance(run, 6.03)
 	assert.ok(run.drones[0].dive)
@@ -356,6 +342,10 @@ test('a hound bites a still player, misses a sidestep and dies to one shell', ()
 	place(still, 'hound', 0, 2)
 	advance(still, 2.5)
 	assert.equal(still.health, 80)
+	assert.equal(still.killer, undefined)
+	still.health = 20
+	advance(still, 4)
+	assert.equal(still.killer, 'hound')
 
 	const dodge = arena()
 	const hound = place(dodge, 'hound', 0, 2)
@@ -405,6 +395,9 @@ test('the laser warns first, a late sidestep dodges and a solid hit interrupts',
 	assert.ok(warned > 1)
 	advance(still, 0.5)
 	assert.equal(still.health, 67)
+	still.health = 11
+	advance(still, 6)
+	assert.equal(still.killer, 'sentinel')
 
 	const dodge = arena()
 	const other = place(dodge, 'sentinel', 0, 1)

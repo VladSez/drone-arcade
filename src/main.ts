@@ -12,7 +12,6 @@ import {
 	lowAmmo,
 	lowHealth,
 	movePlayer,
-	nearestShells,
 	reload,
 	startRun,
 	update,
@@ -228,6 +227,9 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 			}
 		}
 	}
+	function killedBy() {
+		return run.killer ? `Killed by a ${run.killer}` : ''
+	}
 	/** One line on how close the run is, or was, to an escape. */
 	function outlook(paused: boolean) {
 		if (run.won) {
@@ -249,7 +251,9 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 		const { time, kills, shots, hits, downed } = run
 		menu.classList.add('report')
 		element('mode').textContent = run.difficulty
-		element('brief').textContent = outlook(paused)
+		element('brief').textContent = [killedBy(), outlook(paused)]
+			.filter(Boolean)
+			.join('. ')
 		element('time').textContent = time.toFixed(1)
 		element('kills').textContent = String(kills)
 		element('accuracy').textContent = shots
@@ -503,16 +507,6 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 		if (!ammo) alerts.ammo = 0
 		warned = { health, ammo }
 	}
-	function shellAdvice() {
-		const near = nearestShells(run)
-		if (near) {
-			const source = near.dropped ? 'dropped shells' : 'orange case'
-			return `Pick up the ${source}, ${Math.ceil(near.distance)} m away`
-		}
-		return run.shells + run.reserve
-			? 'Destroy a whole group to earn more'
-			: 'No cases left, so keep moving'
-	}
 	function updateAlerts() {
 		const left = run.shells + run.reserve
 		element('vitals').classList.toggle('low', lowHealth(run))
@@ -521,10 +515,6 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 		element('health-alert').hidden = alerts.health <= 0 || !run.health
 		element('ammo-alert').hidden = alerts.ammo <= 0 || !run.health
 		element('ammo-title').textContent = left ? 'Low ammo' : 'No shells'
-		element('ammo-left').textContent = left
-			? `${left} shell${left === 1 ? '' : 's'} left`
-			: 'Your gun is empty'
-		element('ammo-advice').textContent = shellAdvice()
 	}
 	function updateHud() {
 		const active = run.powered.filter(Boolean).length
@@ -554,6 +544,10 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 		element('reticle').classList.toggle('hit', hitTime > 0)
 		element('reticle').classList.toggle('aim', aiming)
 		updateAlerts()
+		element('death').hidden = run.health > 0
+		element('killer').textContent = killedBy()
+		element('reticle').hidden = !run.health
+		element('markers').hidden = !run.health
 		let prompt = toastTime > 0 ? toast : ''
 		const approaching =
 			!prompt &&
@@ -561,13 +555,12 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 				(point, i) => !run.powered[i] && point.distanceTo(run.player) < 6,
 			)
 		if (approaching) prompt = 'Walk up to the box, then hold'
-		if (!run.shells)
+		if (!run.shells && !run.reload)
 			prompt = run.reserve
 				? 'R   /   Reload'
 				: alerts.ammo > 0
 					? ''
 					: 'Out of shells   /   Keep moving'
-		if (run.reload) prompt = 'Reloading'
 		if (run.holdIndex >= 0)
 			prompt =
 				'Hold E   /   Power ' +
@@ -575,6 +568,7 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 				'   ' +
 				figures(Math.floor(run.hold * 100), 3) +
 				'%'
+		if (!run.health) prompt = ''
 		element('prompt').hidden = !prompt
 		element('hint').textContent = prompt
 		element('hint-key').hidden = !prompt.endsWith('then hold')
@@ -627,7 +621,7 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 				'translate(-50%,-50%) rotate(' + Math.atan2(local.x, -local.z) + 'rad)'
 		}
 		rotor(Math.min(1, 7 / nearest), pan, run.time)
-		surroundings(run.health)
+		surroundings(run.health > 0, lowHealth(run))
 		markers.forEach(({ label, point: fixed }, i) => {
 			const drop = run.drops[i - 5]
 			const point = fixed ?? drop?.position.clone().setY(0.6)
@@ -689,7 +683,7 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 		if (!run.health) {
 			collapse += dt
 			rotor(0, 0, 0)
-			if (collapse > 1.7) {
+			if (collapse > 2.6) {
 				stop(false)
 				return
 			}
