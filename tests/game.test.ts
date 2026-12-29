@@ -9,7 +9,10 @@ import {
 	SWITCHES,
 	SPRINT_SPEED,
 	fire,
+	lowAmmo,
+	lowHealth,
 	movePlayer,
+	nearestShells,
 	reload,
 	startRun,
 	update,
@@ -73,6 +76,45 @@ test('ammo cases are single-use', () => {
 	run.player.copy(CACHE[0])
 	advance(run, 1)
 	assert.equal(run.reserve, 11)
+})
+
+test('health is low once another drone hit would be fatal', () => {
+	for (const [difficulty, damage] of [
+		['Rookie', 20],
+		['Normal', 34],
+		['Veteran', 50],
+	] as const) {
+		const run = startRun(difficulty)
+		assert.equal(lowHealth(run), false)
+		run.health = damage + 1
+		assert.equal(lowHealth(run), false)
+		run.health = damage
+		assert.equal(lowHealth(run), true)
+	}
+})
+
+test('ammo is low at three shells, counting loaded and spare', () => {
+	const run = startRun('Normal')
+	assert.equal(lowAmmo(run), false)
+	run.shells = 1
+	run.reserve = 3
+	assert.equal(lowAmmo(run), false)
+	run.reserve = 2
+	assert.equal(lowAmmo(run), true)
+})
+
+test('the nearest shells can be a case or a drop, until all are collected', () => {
+	const run = startRun('Normal')
+	run.player.copy(CACHE[0]).add(new Vector3(3, 0, 4))
+	assert.deepEqual(nearestShells(run), { dropped: false, distance: 5 })
+	run.drops.push({
+		position: run.player.clone().add(new Vector3(2, 0, 0)),
+		shells: 4,
+	})
+	assert.equal(nearestShells(run)?.dropped, true)
+	run.drops = []
+	run.collected = [true, true]
+	assert.equal(nearestShells(run), undefined)
 })
 
 test('crates stop the player, pellets and diving drones', () => {

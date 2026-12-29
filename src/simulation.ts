@@ -181,6 +181,32 @@ function finishWave(run: Run) {
 	run.reserve += earnedWaveBonus(run)
 }
 
+/** One more drone hit would end the run. */
+export function lowHealth(run: Run) {
+	return run.health <= PACING[run.difficulty].damage
+}
+
+/** Three shells or fewer, loaded and spare. */
+export function lowAmmo(run: Run) {
+	return run.shells + run.reserve <= 3
+}
+
+/** The closest shells on the floor, in a case or left by a sentinel. */
+export function nearestShells(run: Run) {
+	const { x, z } = run.player
+	const cases = CACHE.filter((_, i) => !run.collected[i])
+	return [
+		...cases.map((position) => ({ position, dropped: false })),
+		...run.drops.map(({ position }) => ({ position, dropped: true })),
+	]
+		.map(({ position, dropped }) => ({
+			dropped,
+			distance: Math.hypot(x - position.x, z - position.z),
+		}))
+		.sort((a, b) => a.distance - b.distance)
+		.at(0)
+}
+
 /** The pump action must finish before the next shell can be inserted. */
 export function reload(run: Run) {
 	if (run.reload > 0 || run.shells === CAPACITY || !run.reserve) return false
