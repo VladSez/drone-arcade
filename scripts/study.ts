@@ -1,10 +1,14 @@
 import '../src/style.css'
 import { makeView } from '../src/render.ts'
-import { startRun, update } from '../src/simulation.ts'
+import { MEDKITS, startRun, update } from '../src/simulation.ts'
 
 const canvas = document.querySelector('canvas')
 if (!canvas) throw new Error('Missing canvas')
-const { camera, draw, explode, wound } = await makeView(canvas)
+const { camera, draw, explode, setBodycam, wound } = await makeView(
+	canvas,
+	new URLSearchParams(location.search).get('view') === 'medkit',
+)
+setBodycam(new URLSearchParams(location.search).has('bodycam'))
 const run = startRun('Normal')
 update(run, 0.01)
 run.time = 1.6
@@ -23,6 +27,19 @@ if (view === 'bay') {
 if (view === 'near') {
 	drone.position.set(-0.23, 1.92, 11.88)
 	camera.rotation.x = 0.14
+}
+if (view === 'medkit') {
+	// Circle one medkit: ?view=medkit&d=1.2&turn=0.7&y=1
+	const [, kit] = MEDKITS
+	const distance = Number(query.get('d') ?? 1.2)
+	const turn = Number(query.get('turn') ?? -0.6)
+	const height = Number(query.get('y') ?? 0.9)
+	run.player.set(
+		kit.x + Math.sin(turn) * distance,
+		height,
+		kit.z + Math.cos(turn) * distance,
+	)
+	camera.rotation.set(Math.atan2(0.22 - height, distance), turn, 0)
 }
 if (view === 'floor') camera.rotation.x = -0.58
 // Freeze an effect at a chosen moment, for example ?view=blast&t=0.4

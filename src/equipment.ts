@@ -118,6 +118,128 @@ export function makeAmmoCase() {
 	return group
 }
 
+function cross(ctx: CanvasRenderingContext2D, x: number, size: number) {
+	const arm = size * 0.32
+	ctx.fillRect(x - size / 2, 128 - arm / 2, size, arm)
+	ctx.fillRect(x - arm / 2, 128 - size / 2, arm, size)
+}
+
+function medkitLabel() {
+	return print(512, 256, (ctx) => {
+		ctx.fillStyle = '#e9e6d6'
+		ctx.fillRect(0, 0, 512, 256)
+		ctx.fillStyle = ctx.strokeStyle = '#0d4a37'
+		ctx.lineWidth = 6
+		ctx.strokeRect(11, 11, 490, 234)
+		ctx.font = '122px Anton'
+		ctx.fillText('FIRST AID', 34, 146, 444)
+		ctx.fillRect(34, 168, 444, 5)
+		ctx.font = 'bold 34px monospace'
+		ctx.fillText('TRAUMA KIT  /  D07', 34, 215, 444)
+	})
+}
+
+/** A steel first-aid case: green enamel, a raised white cross and a carry handle. */
+export function makeMedkit() {
+	const group = new T.Group()
+	const green = enamel(new T.Color(0.3, 1.9, 1.35))
+	const white = enamel(new T.Color(4.6, 5, 5))
+	const [w, h, d] = [0.66, 0.44, 0.25]
+	box(group, green, 0, -0.06, 0, w, h - 0.12, d, 0.032)
+	box(group, RUBBER, 0, 0.103, 0, w + 0.012, 0.016, d + 0.012, 0.007)
+	box(group, green, 0, 0.163, 0, w + 0.004, 0.108, d + 0.004, 0.032)
+	// Moulded corners take the knocks. The lower four are the feet.
+	for (const x of [-1, 1])
+		for (const z of [-1, 1])
+			for (const y of [-0.196, 0.196])
+				box(
+					group,
+					RUBBER,
+					x * (w / 2 - 0.026),
+					y,
+					z * (d / 2 - 0.026),
+					0.072,
+					0.062,
+					0.072,
+					0.018,
+				)
+	// Carry handle on two pivots.
+	for (const x of [-0.105, 0.105]) {
+		box(group, IRON, x, 0.222, 0, 0.05, 0.014, 0.07, 0.005)
+		box(group, ALLOY, x, 0.25, 0, 0.017, 0.062, 0.026, 0.006)
+		cylinder(group, ALLOY, x, 0.243, 0, 0.011, 0.044, 12).rotation.x =
+			Math.PI / 2
+		for (const z of [-0.024, 0.024])
+			cylinder(group, ALLOY, x, 0.23, z, 0.007, 0.006, 6)
+	}
+	cylinder(group, ALLOY, 0, 0.278, 0, 0.01, 0.226, 16).rotation.z = Math.PI / 2
+	cylinder(group, RUBBER, 0, 0.278, 0, 0.019, 0.15, 20).rotation.z = Math.PI / 2
+	for (let i = -3; i <= 3; i++)
+		cylinder(group, RUBBER, i * 0.021, 0.278, 0, 0.0215, 0.009, 20).rotation.z =
+			Math.PI / 2
+	const ink = medkitLabel()
+	const mark = print(256, 256, (ctx) => {
+		ctx.fillStyle = '#ece9da'
+		cross(ctx, 128, 218)
+	})
+	for (const side of [-1, 1]) {
+		const face = side * (d / 2)
+		// Each face has a pressed panel with the cross standing proud of it.
+		box(group, green, 0, -0.062, face, w - 0.12, 0.262, 0.012, 0.005)
+		const x = -side * 0.158
+		box(group, white, x, -0.062, face + side * 0.006, 0.19, 0.062, 0.017, 0.006)
+		box(group, white, x, -0.062, face + side * 0.006, 0.062, 0.19, 0.017, 0.006)
+		const label = new T.Mesh(new T.PlaneGeometry(0.29, 0.145), ink)
+		label.position.set(side * 0.102, -0.062, face + side * 0.0075)
+		if (side < 0) label.rotation.y = Math.PI
+		group.add(label)
+		const lid = new T.Mesh(new T.PlaneGeometry(0.13, 0.13), mark)
+		lid.position.set(side * 0.215, 0.2183, 0)
+		lid.rotation.x = -Math.PI / 2
+		group.add(lid)
+		// Draw latches in front, hinges behind.
+		for (const x of [-0.215, 0.215]) {
+			const z = face + side * 0.012
+			box(group, IRON, x, 0.108, z, 0.062, 0.088, 0.012, 0.004)
+			if (side > 0) {
+				box(group, ALLOY, x, 0.1, z + 0.011, 0.046, 0.066, 0.014, 0.005)
+				box(group, ALLOY, x, 0.066, z + 0.019, 0.046, 0.013, 0.016, 0.004)
+				cylinder(group, IRON, x, 0.137, z + 0.012, 0.007, 0.05, 12).rotation.z =
+					Math.PI / 2
+			} else
+				cylinder(
+					group,
+					ALLOY,
+					x,
+					0.103,
+					z - 0.008,
+					0.01,
+					0.066,
+					12,
+				).rotation.z = Math.PI / 2
+			for (const y of [0.074, 0.142])
+				cylinder(
+					group,
+					ALLOY,
+					x + 0.024,
+					y,
+					z + side * 0.007,
+					0.005,
+					0.005,
+					6,
+				).rotation.x = Math.PI / 2
+		}
+		for (const [a, b] of [
+			[-0.285, -0.17],
+			[0.285, -0.17],
+		])
+			cylinder(group, ALLOY, a, b + 0.06, face, 0.008, 0.012, 6).rotation.x =
+				Math.PI / 2
+	}
+	combine(group)
+	return group
+}
+
 function stationPlate(letter: string) {
 	return print(512, 768, (ctx) => {
 		ctx.fillStyle = '#172328'

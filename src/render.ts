@@ -9,6 +9,8 @@ import { makeHound } from './hound.ts'
 import { glow } from './models.ts'
 import { makeSentinel } from './sentinel.ts'
 import { makeShotgun } from './shotgun.ts'
+import { bend, widen } from './lens.ts'
+import { makeMotes } from './motes.ts'
 import { makeOptics } from './optics.ts'
 import { finishTextures } from './materials.ts'
 import { type Run, LOAD_TIME, MAX_DRONES } from './simulation.ts'
@@ -132,24 +134,7 @@ export async function makeView(
 	resize()
 	window.addEventListener('resize', resize)
 	const blast = makeBlast(scene, depot.sun.position)
-	const dust = new T.BufferGeometry()
-	const random = () => T.MathUtils.seededRandom()
-	T.MathUtils.seededRandom(727)
-	const specks = Array.from(
-		{ length: 2700 },
-		() => new T.Vector3(random() * 24 - 12, random() * 10, random() * 36 - 18),
-	)
-	dust.setFromPoints(specks)
-	const motes = new T.Points(
-		dust,
-		new T.PointsMaterial({
-			color: 0xffe6b5,
-			size: 0.016,
-			transparent: true,
-			opacity: 0.47,
-			depthWrite: false,
-		}),
-	)
+	const { motes, time: drift } = makeMotes(depot.sun)
 	scene.add(motes)
 	const steady = matchMedia('(prefers-reduced-motion: reduce)')
 	const facing = new T.Quaternion()
@@ -162,6 +147,74 @@ export async function makeView(
 	let shakeTime = 0
 	let fallen = 0
 	let lastTime = 0
+	/** The knees giving on landing: an offset and speed on a damped spring. */
+	let dip = 0
+	let dipSpeed = 0
+	let lastRise = 0
+	let bodycam = false
+	let lastYaw = 0
+	let lastStride = 0
+	let lean = 0
+	let gait = 0
+	/** From the world to the last picture drawn, including its sway. */
+	const shown = new T.Matrix4()
+	function setBodycam(on: boolean) {
+		bodycam = on
+		optics.uniforms.bodycam.value = Number(on)
+	}
+	/** Where a point appears on screen, from -1 to 1, after the lens bends it. */
+	function locate(point: T.Vector3) {
+		const { x, y } = point.clone().applyMatrix4(shown)
+		return bodycam ? bend(x, y, camera.aspect) : { x, y }
+	}
+	/**
+	 * A camera clipped to a chest bobs, rocks and leans with the body. It never
+	 * turns away from the aim: rolling and shifting keep the centre true.
+	 */
+	function sway(dt: number, stride: number, motion: number) {
+		const yaw = camera.rotation.y
+		const turn = Math.atan2(Math.sin(yaw - lastYaw), Math.cos(yaw - lastYaw))
+		const pace = stride - lastStride
+		lastYaw = yaw
+		lastStride = stride
+		if (!dt) return 0
+		lean = T.MathUtils.damp(
+			lean,
+			T.MathUtils.clamp((turn / dt) * 0.011, -0.05, 0.05),
+			7,
+			dt,
+		)
+		gait = T.MathUtils.damp(
+			gait,
+			T.MathUtils.clamp(pace / dt / 10, 0, 1),
+			9,
+			dt,
+		)
+		if (!bodycam) return 0
+		const amount = motion * (1 - aim * 0.7)
+		const step = gait * amount
+		camera.translateX(Math.sin(stride) * 0.032 * step)
+		// Each footfall jars the body: a sharp dip, then a slower rise.
+		camera.position.y +=
+			(Math.sin(stride * 2) + 0.35 * Math.sin(stride * 4 + 0.6)) *
+				0.026 *
+				step +
+			Math.sin(shakeTime * 1.7) * 0.004 * amount
+		return (
+			lean * amount +
+			Math.sin(stride + 0.4) * 0.017 * step +
+			Math.sin(shakeTime * 0.9) * 0.0025 * amount
+		)
+	}
+	function land(rise: number, dt: number) {
+		if (lastRise < 0 && !rise) dipSpeed += lastRise * 0.42
+		lastRise = rise
+		const steps = Math.ceil(dt * 120)
+		for (let i = 0; i < steps; i++) {
+			dipSpeed -= (dip * 190 + dipSpeed * 20) * (dt / steps)
+			dip += dipSpeed * (dt / steps)
+		}
+	}
 	function explode(position: T.Vector3, momentum?: T.Vector3, force = 1) {
 		blast.explode(position, momentum, force)
 		const distance = position.distanceTo(camera.position)
@@ -275,12 +328,13 @@ export async function makeView(
 		if (run.time < lastTime) {
 			blast.clear()
 			gore.clear()
-			shake = knock = 0
+			shake = knock = lean = gait = dip = dipSpeed = lastRise = 0
 		}
 		lastTime = run.time
 		aim = T.MathUtils.damp(aim, aiming ? 1 : 0, 16, dt)
 		camera.position.copy(run.player)
 		camera.position.y += Math.sin(stride * 2) * 0.024
+		land(run.rise, dt)
 		// Fall towards the impact when a hit is fatal.
 		fallen = run.health ? 0 : Math.min(1, fallen + dt * 1.25)
 		const drop = fallen * fallen * (3 - 2 * fallen)
@@ -292,18 +346,24 @@ export async function makeView(
 		const motion = steady.matches ? 0.15 : 1
 		const tremor = shake * shake * 0.036 * motion
 		const recoil = knock * motion
+		camera.position.y += dip * motion
+		const roll = run.health ? sway(dt, stride, motion) : 0
 		camera.quaternion.multiply(
 			jolted.setFromEuler(
 				jolt.set(
 					tremor * Math.sin(shakeTime * 71) + recoil * 0.075 + drop * 0.22,
 					tremor * Math.sin(shakeTime * 59 + 2) + knockSide * recoil * 0.055,
 					tremor * Math.sin(shakeTime * 47 + 4) +
-						knockSide * (recoil * 0.14 + drop * 0.95),
+						knockSide * (recoil * 0.14 + drop * 0.95) +
+						roll,
 				),
 			),
 		)
-		camera.fov = 72 - aim * 22
+		const fov = 72 - aim * 22
+		camera.fov = bodycam ? widen(fov, camera.aspect) : fov
 		camera.updateProjectionMatrix()
+		sightCamera.fov = bodycam ? widen(58, camera.aspect) : 58
+		sightCamera.updateProjectionMatrix()
 		depot.gate.position.y =
 			2 + 3.95 * T.MathUtils.clamp((2 - run.gateTime) * 0.5, 0, 1)
 		depot.switches.forEach(({ light, beacon, lens, handle }, i) => {
@@ -315,8 +375,8 @@ export async function makeView(
 				0.454 * (run.powered[i] ? 1 : run.holdIndex === i ? run.hold : 0)
 		})
 		depot.crates.forEach((crate, i) => (crate.visible = !run.collected[i]))
-		motes.position.y = Math.sin(run.time * 0.28) * 0.38
-		motes.position.x = Math.cos(run.time * 0.17) * 0.42
+		depot.medkits.forEach((kit, i) => (kit.visible = !run.healed[i]))
+		drift.value = run.time
 		eyeLight.intensity = 0
 		let closest = Infinity
 		drones.forEach(({ body, blades, eye, flare }, i) => {
@@ -362,7 +422,9 @@ export async function makeView(
 				Math.cos(stride * 2) * 0.004 * (1 - aim),
 			-0.46 + kick * 0.1 + aim * 0.052,
 		)
-		gun.position.y -= drop * 0.42
+		// The gun trails behind the body on the way up and floats on the way down.
+		gun.position.y -=
+			drop * 0.42 + (run.rise * 0.006 - dip * 0.35) * (1 - aim * 0.7)
 		gun.rotation.set(
 			0.045 * (1 - aim) + kick * 0.24,
 			0.149 * (1 - aim),
@@ -387,6 +449,7 @@ export async function makeView(
 		renderer.clear()
 		renderer.render(foreground, sightCamera)
 		renderer.shadowMap.autoUpdate = true
+		shown.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
 		optics.present()
 		// The game owns the viewing direction. Never let the shake accumulate.
 		camera.quaternion.copy(facing)
@@ -395,8 +458,10 @@ export async function makeView(
 		camera,
 		draw,
 		explode,
+		locate,
 		rifle,
 		scatter: blast.scatter,
+		setBodycam,
 		thud,
 		wound,
 	}

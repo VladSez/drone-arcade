@@ -98,6 +98,7 @@ svg {
 .kicker,
 footer,
 #difficulty,
+#camera,
 #restart,
 #quit {
 	font-size: clamp(11px, 1vw, 17px);
@@ -219,24 +220,28 @@ form button:hover,
 	display: none;
 }
 #difficulty,
+#camera,
 #restart,
 #quit {
 	margin-top: 1.8vh;
 	color: #c5c6c0;
 	letter-spacing: 0.06em;
 }
-#difficulty b {
-	/* As wide as Veteran, so the arrow stays put. */
+#difficulty b,
+#camera b {
+	/* As wide as Veteran and Bodycam, so the arrows stay put. */
 	min-width: calc(7ch + 7 * 0.06em);
 	text-align: left;
 	color: #fff;
 	font-weight: 500;
 }
-#difficulty span {
+#difficulty span,
+#camera span {
 	font-size: 1.5em;
 	color: var(--hot);
 }
 #difficulty:hover b,
+#camera:hover b,
 #restart:hover,
 #quit:hover {
 	color: var(--hot);
@@ -521,6 +526,11 @@ strong {
 	color: #ffffffad;
 	border-color: #fff8;
 }
+#markers span.aid {
+	color: #f2fff8;
+	background: #0b5a42d9;
+	border-color: #f2fff8;
+}
 #markers span.exit {
 	color: #77ffc2;
 	border-color: #33ffa1;
@@ -559,7 +569,8 @@ strong {
 	p {
 		margin: 2vh 0;
 	}
-	#difficulty {
+	#difficulty,
+	#camera {
 		margin-top: 0;
 	}
 	/* No room to stack: put both rows side by side, and darken behind them. */

@@ -4,9 +4,9 @@ import { scanned, texture } from './materials.ts'
 import { dirtyGlass } from './glass.ts'
 import { Reflector } from 'three/addons/objects/Reflector.js'
 import { box, combine, cylinder, line } from './models.ts'
-import { makeAmmoCase, makeStation } from './equipment.ts'
+import { makeAmmoCase, makeMedkit, makeStation } from './equipment.ts'
 import { COVER } from './arena.ts'
-import { CACHE, SWITCHES } from './simulation.ts'
+import { CACHE, MEDKITS, SWITCHES } from './simulation.ts'
 
 function sign(
 	parent: T.Group,
@@ -558,6 +558,15 @@ export async function makeDepot(
 		scene.add(group)
 		return group
 	})
+	const kit = makeMedkit()
+	const medkits = MEDKITS.map((p) => {
+		const group = kit.clone()
+		group.position.set(p.x, 0.227, p.z)
+		// Turn the front towards the middle of the hall, where the player comes from.
+		group.rotation.y = p.x < 0 ? 0.7 : -0.6
+		scene.add(group)
+		return group
+	})
 	// Sagging services at different depths break up the repeating roof bays.
 	for (const side of [-1, 1]) {
 		for (let j = 0; j < 5; j++) {
@@ -655,5 +664,5 @@ export async function makeDepot(
 	}
 	combine(architecture)
 	scene.add(architecture, glass)
-	return { gate, switches, crates, sun, water }
+	return { gate, switches, crates, medkits, sun, water }
 }

@@ -30,7 +30,12 @@ export function playthrough(difficulty: Difficulty, skill: Skill) {
 	}
 	const seen = new Map<object, number>()
 	const attacks = new Map<object, boolean>()
-	const goals = [SWITCHES[1], SWITCHES[0], new Vector3(0, 0, -16.6)]
+	// Stand in front of each power box, not inside it.
+	const goals = [
+		SWITCHES[1].clone().setX(10.4),
+		SWITCHES[0].clone().setX(-10.4),
+		new Vector3(0, 0, -16.6),
+	]
 	const direction = new Vector3()
 	const DT = 1 / 60
 	for (let t = 0; t < 180 && !run.won && run.health; t += DT) {
@@ -82,7 +87,7 @@ export function playthrough(difficulty: Difficulty, skill: Skill) {
 		const destination =
 			box && run.shells + run.reserve < 9 ? box.position : goal
 		heading(run.player, destination, direction)
-		const holding = goal !== goals[2] && range < 1.6 && destination === goal
+		const holding = goal !== goals[2] && range < 1.2 && destination === goal
 		const arrived = goal === goals[2] && range < 0.5
 		let speed =
 			holding || (arrived && destination === goal) ? 0 : target ? 2.45 : 5

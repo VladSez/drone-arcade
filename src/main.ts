@@ -4,14 +4,18 @@ import {
 	CACHE,
 	DIFFICULTIES,
 	EXIT,
+	MEDKITS,
 	SPRINT_SPEED,
 	SWITCHES,
+	advanceJump,
 	earnedWaveBonus,
 	enemiesLeft,
 	fire,
+	jump,
 	lowAmmo,
 	lowHealth,
 	movePlayer,
+	nearMedkit,
 	reload,
 	startRun,
 	update,
@@ -66,6 +70,8 @@ let pitch = 0
 let stride = 0
 let collapse = 0
 let hitTime = 0
+/** Seconds left to act on a jump pressed just before landing. */
+let jumpTime = 0
 let toast = ''
 let toastTime = 0
 /** Seconds left on each warning, and what the last one was about. */
@@ -111,6 +117,17 @@ element('difficulty').onclick = () => {
 	difficulty = (difficulty + 1) % DIFFICULTIES.length
 	element('level').textContent = DIFFICULTIES[difficulty]
 }
+/** The bodycam look is on unless the player turned it off in this browser. */
+let bodycam = true
+try {
+	bodycam = localStorage.getItem('dead-air-camera') !== 'clean'
+} catch {
+	// Without storage, every visit starts with the bodycam.
+}
+function showCamera() {
+	element('lens').textContent = bodycam ? 'Bodycam' : 'Clean'
+}
+showCamera()
 element('quit').onclick = () => location.reload()
 
 let loaded = 0
@@ -134,16 +151,23 @@ async function loading(share: number) {
 }
 
 async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
-	const { camera, draw, explode, rifle, scatter, thud, wound } = await makeView(
-		world,
-		false,
-		loading,
-	)
-	// The last labels follow shells dropped by sentinels.
-	const places = [...SWITCHES, ...CACHE, EXIT, null, null, null]
+	const {
+		camera,
+		draw,
+		explode,
+		locate,
+		rifle,
+		scatter,
+		setBodycam,
+		thud,
+		wound,
+	} = await makeView(world, false, loading)
+	setBodycam(bodycam)
+	// The empty places follow shells dropped by sentinels.
+	const places = [...SWITCHES, ...CACHE, EXIT, null, null, null, ...MEDKITS]
 	const markers = places.map((point, i) => {
 		const label = document.createElement('span')
-		label.className = i === 4 ? 'exit' : i >= 2 ? 'cache' : ''
+		label.className = i === 4 ? 'exit' : i >= 8 ? 'aid' : i >= 2 ? 'cache' : ''
 		element('markers').append(label)
 		return { label, point }
 	})
@@ -309,16 +333,32 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 			EXIT.clone().setY(4.7),
 		]
 		briefing.querySelectorAll<HTMLElement>('.pin').forEach((pin, i) => {
-			const { x, y } = points[i].project(camera)
+			const { x, y } = locate(points[i])
 			pin.style.left = 50 + x * 50 + '%'
 			pin.style.top = 50 - y * 50 + '%'
 		})
 	}
+	function switchCamera() {
+		bodycam = !bodycam
+		setBodycam(bodycam)
+		showCamera()
+		if (state === 'briefing') {
+			draw(run, 0, false, 0)
+			placePins()
+		}
+		if (state === 'active') message(bodycam ? 'Bodycam on' : 'Bodycam off')
+		try {
+			localStorage.setItem('dead-air-camera', bodycam ? 'bodycam' : 'clean')
+		} catch {
+			// The choice still lasts until the page closes.
+		}
+	}
+	element('camera').onclick = switchCamera
 	/** Explain the run before it starts. Nothing moves until the player is ready. */
 	function brief() {
 		enableSound()
 		run = startRun(DIFFICULTIES[difficulty])
-		yaw = stride = collapse = hitTime = toastTime = 0
+		yaw = stride = collapse = hitTime = toastTime = jumpTime = 0
 		alerts.health = alerts.ammo = 0
 		warned = { health: false, ammo: 0 }
 		pitch = 0.055
@@ -376,12 +416,17 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 		const key = event.code
 		if (key === 'KeyM') mute()
 		if (key === 'KeyF') void fullscreen()
+		if (key === 'KeyB') switchCamera()
 		if (key === 'KeyR' && state === 'paused') {
 			restart()
 			return
 		}
 		if (state !== 'active') return
 		keys.add(key)
+		if (key === 'Space') {
+			event.preventDefault()
+			jumpTime = 0.2
+		}
 		if (key === 'KeyR' && run.health && reload(run)) burst(3300, 0.12, 0.18)
 		if (key === 'KeyP' || key === 'Escape') stop(true)
 		if (key === 'KeyJ') shoot()
@@ -439,7 +484,7 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 		// People lengthen their stride to go faster more than they quicken it:
 		// about 2 steps a second while aiming, 2.4 at a walk, 3.2 at a sprint.
 		const pace = distance / dt
-		const cadence = pace > 0.2 ? 1.25 + 0.31 * pace : 0
+		const cadence = pace > 0.2 && !run.airborne ? 1.25 + 0.31 * pace : 0
 		const before = stride
 		stride += Math.PI * cadence * dt
 		// The camera is lowest a quarter step before each multiple of pi.
@@ -451,11 +496,28 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 			if (!play('player-step', 0.3 * effort, { cutoff: 3200 }))
 				burst(390, 0.19, 0.3 * effort)
 		}
+		if (jumpTime > 0 && jump(run)) {
+			jumpTime = 0
+			if (!play('player-step', 0.24, { cutoff: 2400 })) burst(520, 0.12, 0.2)
+		}
+		jumpTime -= dt
 		const { health, reserve, shells, drones, holdIndex, gateTime } = run
+		const { airborne } = run
+		const healed = run.healed.filter(Boolean).length
 		update(run, dt, keys.has('KeyE'))
+		if (airborne && !run.airborne) {
+			if (!play('player-step', 0.55, { cutoff: 3600 })) burst(300, 0.2, 0.4)
+			tone(92, 46, 0.13, 0.16)
+		}
 		if (run.reserve > reserve) {
 			message('+' + (run.reserve - reserve) + ' shells')
 			if (!play('ammo-pickup', 0.45)) tone(490, 820, 0.14, 0.14)
+		}
+		if (run.healed.filter(Boolean).length > healed) {
+			message(`+${Math.max(0, run.health - health)} health`)
+			play('ammo-pickup', 0.3)
+			tone(392, 523, 0.2, 0.12)
+			tone(523, 784, 0.32, 0.12, 0.12)
 		}
 		if (run.shells > shells && !play('shell-load', 0.4)) burst(3100, 0.14, 0.32)
 		strain(run.holdIndex >= 0 && run.hold > 0)
@@ -505,6 +567,7 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 		if (health && !warned.health) alerts.health = ALERT_TIME
 		if (ammo > warned.ammo) alerts.ammo = ALERT_TIME
 		if (!ammo) alerts.ammo = 0
+		if (!health) alerts.health = 0
 		warned = { health, ammo }
 	}
 	function updateAlerts() {
@@ -555,6 +618,8 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 				(point, i) => !run.powered[i] && point.distanceTo(run.player) < 6,
 			)
 		if (approaching) prompt = 'Walk up to the box, then hold'
+		if (toastTime <= 0 && run.health === 100 && nearMedkit(run) >= 0)
+			prompt = 'Medkit   /   Health is full'
 		if (!run.shells && !run.reload)
 			prompt = run.reserve
 				? 'R   /   Reload'
@@ -585,7 +650,7 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 				nearest = distance
 				pan = local.x / Math.max(distance, 0.01)
 			}
-			const screen = drone.position.clone().project(camera)
+			const screen = locate(drone.position)
 			if (local.z < 0 && Math.abs(screen.x) <= 1 && Math.abs(screen.y) <= 1) {
 				targets.push({ x: 50 + screen.x * 50, y: 50 - screen.y * 50 })
 				continue
@@ -606,7 +671,7 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 			const middle = robot.position.clone()
 			middle.y += robot.kind === 'sentinel' ? 1.2 : 0.5
 			const local = camera.worldToLocal(middle.clone())
-			const screen = middle.project(camera)
+			const screen = locate(middle)
 			if (local.z < 0 && Math.abs(screen.x) <= 1 && Math.abs(screen.y) <= 1) {
 				targets.push({ x: 50 + screen.x * 50, y: 50 - screen.y * 50 })
 				continue
@@ -624,6 +689,7 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 		surroundings(run.health > 0, lowHealth(run))
 		markers.forEach(({ label, point: fixed }, i) => {
 			const drop = run.drops[i - 5]
+			const aid = i >= 8
 			const point = fixed ?? drop?.position.clone().setY(0.6)
 			if (!point) {
 				label.hidden = true
@@ -633,17 +699,22 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 			label.hidden =
 				i === 4
 					? active < 2
-					: i >= 5
-						? meters > 14
-						: i < 2
-							? run.powered[i]
-							: run.collected[i - 2] || (meters > 12 && !lowAmmo(run))
+					: aid
+						? run.healed[i - 8] ||
+							run.health === 100 ||
+							(meters > 12 && !lowHealth(run))
+						: i >= 5
+							? meters > 14
+							: i < 2
+								? run.powered[i]
+								: run.collected[i - 2] || (meters > 12 && !lowAmmo(run))
 			if (label.hidden) return
 			const local = camera.worldToLocal(point.clone())
-			const p = point.clone().project(camera)
+			const p = locate(point)
 			const behind = local.z >= 0
 			// With few shells left, keep pointing at a case outside the view.
-			const guided = i < 2 || i === 4 || (i < 4 && lowAmmo(run))
+			const guided =
+				i < 2 || i === 4 || (i < 4 && lowAmmo(run)) || (aid && lowHealth(run))
 			if (!guided && (behind || Math.abs(p.x) > 1)) {
 				label.hidden = true
 				return
@@ -658,7 +729,9 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 					Math.abs(target.x - left) < 6 && Math.abs(target.y - top) < 5,
 			)
 			label.style.opacity = overlaps ? '0.14' : ''
-			const name = ['A', 'B', '+4', '+4', 'Exit'][i] ?? '+' + drop.shells
+			const name =
+				['A', 'B', '+4', '+4', 'Exit'][i] ??
+				(aid ? 'Medkit' : '+' + drop.shells)
 			label.textContent =
 				(side <= -1 ? '‹ ' : '') +
 				name +
@@ -682,6 +755,7 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 		}
 		if (!run.health) {
 			collapse += dt
+			advanceJump(run, dt)
 			rotor(0, 0, 0)
 			if (collapse > 2.6) {
 				stop(false)

@@ -10,13 +10,28 @@ export const COVER = [
 	[-11, 0, 2, 2.6, 10],
 	[11, 10, 2, 2.6, 9],
 ] as const
-export const OBSTACLES = COVER.map(
-	([x, z, w, h, d]) =>
-		new Box3(
-			new Vector3(x - w / 2, 0, z - d / 2),
-			new Vector3(x + w / 2, h, z + d / 2),
-		),
-)
+/** Power boxes A and B, mounted on opposite walls. */
+export const SWITCHES = [
+	new Vector3(-11.4, 1.45, -8),
+	new Vector3(11.4, 1.45, 0),
+]
+/** Everything solid on the floor: the crates, wagons and power boxes. */
+export const OBSTACLES = [
+	...COVER.map(
+		([x, z, w, h, d]) =>
+			new Box3(
+				new Vector3(x - w / 2, 0, z - d / 2),
+				new Vector3(x + w / 2, h, z + d / 2),
+			),
+	),
+	...SWITCHES.map(
+		({ x, z }) =>
+			new Box3(
+				new Vector3(x < 0 ? -12 : 11.12, 0, z - 0.53),
+				new Vector3(x < 0 ? -11.12 : 12, 2.19, z + 0.53),
+			),
+	),
+]
 const ROOM = new Box3(new Vector3(-12, 0, -18), new Vector3(12, 10, 18))
 
 export function distanceToCover(ray: Ray) {

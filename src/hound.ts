@@ -10,7 +10,7 @@ import {
 	SLEEVE,
 } from './drone.ts'
 import { bearing, bend, piston, rod } from './linkage.ts'
-import type { Hound } from './ground.ts'
+import { type Hound, stretch } from './ground.ts'
 
 const UPPER = 0.27
 const LOWER = 0.29
@@ -262,6 +262,7 @@ export function makeHound() {
 		const { state, timer, travel } = hound
 		const pace = Math.min(1, hound.speed / 4.2)
 		const cycle = travel / 1.45
+		const longer = stretch(hound.speed)
 		const bound = Math.sin(cycle * Math.PI * 2)
 		const alive = state !== 'dead'
 		const goal = { height: 0.5, pitch: 0, roll: 0, jaw: 0.1, look: 0 }
@@ -313,8 +314,9 @@ export function makeHound() {
 
 		for (const { upper, lower, side, end, phase, foot } of legs) {
 			const p = T.MathUtils.euclideanModulo(cycle + phase, 1)
-			const stance = 0.42
-			const stride = 1.45 * stance * pace
+			// A gallop covers more ground in the air, so feet touch down for less.
+			const stance = 0.42 / longer
+			const stride = 1.45 * 0.42 * pace
 			let z = end * HIP.z + (end > 0 ? 0.03 : -0.05)
 			let y = 0.03
 			if (state === 'drop' || state === 'leap') {

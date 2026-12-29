@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { BARREL } from './lens.ts'
 
 const VERTEX = `
 	varying vec2 coord;
@@ -92,10 +93,10 @@ const FILM = `
 	uniform sampler2D image,blood;
 	uniform vec2 pixel;
 	uniform vec4 wound;
-	uniform float mirror;
+	uniform float mirror,bodycam;
 	float luma(vec3 c){return dot(c,vec3(.2126,.7152,.0722));}
-	vec3 lens(float level){
-		return max(textureLod(image,coord,level).rgb-vec3(.47),vec3(0.));
+	vec3 lens(vec2 uv,float level){
+		return max(textureLod(image,uv,level).rgb-vec3(.47),vec3(0.));
 	}
 	float wet(vec2 uv){
 		vec2 b=texture2D(blood,uv).rg;
@@ -116,7 +117,14 @@ const FILM = `
 			slope=vec2(wet(spot+vec2(d.x,0.))-wet(spot-vec2(d.x,0.)),wet(spot+vec2(0.,d.y))-wet(spot-vec2(0.,d.y)));
 			slope.x*=1.-2.*mirror;
 		}
-		vec2 at=coord-slope*vec2(pixel.x/pixel.y,1.)*.035;
+		// Bend the picture slightly, like a small wide lens. The centre stays put, so
+		// the sights still point where the shot goes, and the corners stay filled.
+		float aspect=pixel.y/pixel.x;
+		vec2 corner=vec2(aspect,1.)/max(aspect,1.);
+		vec2 arm=(coord*2.-1.)*corner;
+		float squeeze=(1.+BARREL*dot(arm,arm))/(1.+BARREL*dot(corner,corner));
+		vec2 seen=(coord-.5)*mix(1.,squeeze,bodycam)+.5;
+		vec2 at=seen-slope*vec2(pixel.x/pixel.y,1.)*.035;
 		vec3 c=texture2D(image,at).rgb;
 		// Blend across edges with a high contrast gradient at sub-pixel scale.
 		vec3 n=texture2D(image,at+vec2(0.,pixel.y)).rgb;
@@ -127,7 +135,7 @@ const FILM = `
 		float strength=smoothstep(.04,.44,length(axis));
 		vec2 shift=pixel*.58*axis/max(length(axis),.0001);
 		c=mix(c,.5*(texture2D(image,at-shift).rgb+texture2D(image,at+shift).rgb),strength*.71);
-		c+=.063*lens(2.)+.07*lens(3.65)+.084*lens(5.1)+.12*lens(6.7);
+		c+=.063*lens(seen,2.)+.07*lens(seen,3.65)+.084*lens(seen,5.1)+.12*lens(seen,6.7);
 		float grain=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
 		c=mix(vec3(luma(c)),c,.89);
 		c*=mix(vec3(.86,1.015,1.11),vec3(1.055,1.,.93),smoothstep(.035,.55,luma(c)));
@@ -196,6 +204,7 @@ export function makeOptics(
 		lightMatrix: { value: sun.shadow.matrix },
 		sunDirection: { value: sun.position.clone().normalize() },
 		shadowDepth,
+		bodycam: { value: 0 },
 		...gore,
 	}
 	function pass(fragmentShader: string) {
@@ -203,6 +212,7 @@ export function makeOptics(
 			vertexShader: VERTEX,
 			fragmentShader,
 			uniforms,
+			defines: { BARREL },
 			depthTest: false,
 			depthWrite: false,
 		})
@@ -232,5 +242,5 @@ export function makeOptics(
 		renderer.setRenderTarget(null)
 		renderer.render(scene, camera)
 	}
-	return { target, gun, resize, present }
+	return { target, gun, resize, present, uniforms }
 }

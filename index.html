@@ -107,6 +107,9 @@
 					<button id="difficulty">
 						Difficulty <b id="level">Normal</b> <span>›</span>
 					</button>
+					<button id="camera" title="Switch camera (B)">
+						Camera <b id="lens">Bodycam</b> <span>›</span>
+					</button>
 					<button id="restart" title="Restart (R)" hidden>Restart run</button>
 					<button id="quit" hidden>Return to title</button>
 				</div>
@@ -128,17 +131,18 @@
 			<h2>Get out alive</h2>
 			<p>
 				Hold E beside both power boxes. Survive 22 seconds, then reach gate 07.
-				Orange cases contain four shells each.
+				Orange cases contain four shells each. Two green medkits restore 35
+				health each, once per run.
 			</p>
 			<p>
 				Drones aim ahead of you. Shoot when the eye flashes or change direction
 				as the dive begins.
 			</p>
 			<p>
-				Hounds crouch before they jump. Sidestep, or drop one with a single good
-				shot. Sentinels aim a red laser before they fire. Break the line with a
-				crate or sidestep late. They take three body shots or one close
-				headshot, and leave four shells behind.
+				Hounds crouch before they jump. Sidestep, jump over them, or drop one
+				with a single good shot. Sentinels aim a red laser before they fire.
+				Break the line with a crate or sidestep late. They take three body shots
+				or one close headshot, and leave four shells behind.
 			</p>
 			<p>
 				Destroy a whole group to earn a shell for every enemy after the first.
@@ -146,6 +150,8 @@
 			<dl>
 				<dt>Move / sprint</dt>
 				<dd>W A S D / Shift</dd>
+				<dt>Jump</dt>
+				<dd>Space</dd>
 				<dt>Look</dt>
 				<dd>Mouse / arrows</dd>
 				<dt>Fire / aim</dt>
@@ -156,6 +162,8 @@
 				<dd>Esc or P / then R</dd>
 				<dt>Sound / fullscreen</dt>
 				<dd>M / F</dd>
+				<dt>Bodycam on / off</dt>
+				<dd>B</dd>
 			</dl>
 			<form method="dialog"><button>Back</button></form>
 		</dialog>
@@ -192,6 +200,7 @@
 							>Move
 						</li>
 						<li><kbd>Shift</kbd>Sprint</li>
+						<li><kbd>Space</kbd>Jump</li>
 						<li><kbd>Mouse</kbd>Look</li>
 						<li><kbd>Left click</kbd>Fire</li>
 						<li><kbd>Right click</kbd>Aim</li>

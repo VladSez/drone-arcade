@@ -4,11 +4,13 @@ import { Vector3 } from 'three'
 import {
 	CACHE,
 	EXIT,
+	MEDKITS,
 	GATE_TIME,
 	LOAD_TIME,
 	SWITCHES,
 	SPRINT_SPEED,
 	fire,
+	jump,
 	lowAmmo,
 	lowHealth,
 	movePlayer,
@@ -17,8 +19,9 @@ import {
 	update,
 	type Run,
 } from '../src/simulation.ts'
-import { LANDINGS, OBSTACLES, openGround } from '../src/arena.ts'
+import { LANDINGS, OBSTACLES, heading, openGround } from '../src/arena.ts'
 import { drop, muzzle, trace, type Robot } from '../src/ground.ts'
+import { BARREL, bend, widen } from '../src/lens.ts'
 import { playthrough } from './player.ts'
 
 const forward = new Vector3(0, 0, -1)
@@ -77,6 +80,26 @@ test('ammo cases are single-use', () => {
 	assert.equal(run.reserve, 11)
 })
 
+test('medkits heal once, never past full, and wait until they are needed', () => {
+	const run = arena()
+	run.player.copy(MEDKITS[0]).setY(1.66)
+	advance(run, 0.5)
+	assert.deepEqual(run.healed, [false, false])
+	run.health = 30
+	advance(run, 0.5)
+	assert.equal(run.health, 65)
+	assert.deepEqual(run.healed, [true, false])
+	advance(run, 0.5)
+	assert.equal(run.health, 65)
+	run.health = 90
+	run.player.copy(MEDKITS[1]).setY(1.66)
+	advance(run, 0.5)
+	assert.equal(run.health, 100)
+	for (const spot of MEDKITS)
+		for (const box of OBSTACLES)
+			assert.ok(box.distanceToPoint(spot.clone().setY(0.5)) > 0.5)
+})
+
 test('health is low once another drone hit would be fatal', () => {
 	for (const [difficulty, damage] of [
 		['Rookie', 20],
@@ -100,6 +123,29 @@ test('ammo is low at three shells, counting loaded and spare', () => {
 	assert.equal(lowAmmo(run), false)
 	run.reserve = 2
 	assert.equal(lowAmmo(run), true)
+})
+
+test('power boxes are solid from every side and still within reach', () => {
+	for (const [i, box] of SWITCHES.entries()) {
+		const inward = -Math.sign(box.x)
+		for (const [x, z] of [
+			[inward * 3, 0],
+			[0.3 * inward, 2],
+			[0.3 * inward, -2],
+			[inward * 2, 2],
+		]) {
+			const run = arena()
+			run.player.set(box.x + x, 1.66, box.z + z)
+			for (let j = 0; j < 120; j++) {
+				const step = box.clone().sub(run.player).setY(0)
+				movePlayer(run, step.clampLength(0, 0.05))
+				const { x: px, z: pz } = run.player
+				assert.ok(Math.abs(px) < 11.12 || Math.abs(pz - box.z) > 0.53)
+			}
+			advance(run, 1.5, true)
+			assert.equal(run.powered[i], true)
+		}
+	}
 })
 
 test('crates stop the player, pellets and diving drones', () => {
@@ -364,6 +410,87 @@ test('a hound bites a still player, misses a sidestep and dies to one shell', ()
 	assert.equal(shot.wrecks.length, 1)
 })
 
+test('sprinting away from a hound does not work, but sidestepping its jump does', () => {
+	const corners = [
+		[-1, 13],
+		[-1, -15.5],
+		[8.8, -15.5],
+		[8.8, 1],
+		[1, 3],
+	].map(([x, z]) => new Vector3(x, 1.66, z))
+	for (const difficulty of ['Rookie', 'Normal', 'Veteran'] as const) {
+		for (const dodges of [false, true]) {
+			const run = arena()
+			run.difficulty = difficulty
+			run.player.copy(corners[0])
+			const hound = place(run, 'hound', 1, 16.5)
+			const direction = new Vector3()
+			let goal = 1
+			let jumps = 0
+			let before: string = hound.state
+			for (let i = 0; i < 1200 && run.health === 100; i++) {
+				if (run.player.distanceTo(corners[goal]) < 0.6)
+					goal = (goal + 1) % corners.length
+				heading(run.player, corners[goal], direction)
+				if (hound.state === 'leap') {
+					if (before !== 'leap') jumps++
+					if (dodges) direction.set(hound.leap.z, 0, -hound.leap.x).normalize()
+				}
+				before = hound.state
+				movePlayer(run, direction.multiplyScalar(SPRINT_SPEED * 0.01))
+				update(run, 0.01)
+				if (dodges && jumps && hound.state === 'recover') break
+			}
+			assert.ok(jumps > 0, difficulty + ': never jumped')
+			assert.equal(run.health === 100, dodges, difficulty)
+		}
+	}
+})
+
+test('a jump clears a hound, lands where it started and cannot be chained in the air', () => {
+	const run = arena()
+	assert.equal(jump(run), true)
+	let peak = 0
+	let time = 0
+	while (run.airborne) {
+		assert.equal(jump(run), false)
+		update(run, 0.01)
+		peak = Math.max(peak, run.lift)
+		time += 0.01
+	}
+	assert.ok(peak > 0.7 && peak < 0.8, String(peak))
+	assert.ok(time > 0.65 && time < 0.75, String(time))
+	assert.equal(run.player.y, 1.66)
+	assert.equal(jump(run), false)
+	advance(run, 0.2)
+	assert.equal(jump(run), true)
+
+	// Jumping with the leap avoids the bite. Jumping as it crouches does not.
+	for (const cue of ['leap', 'crouch']) {
+		const run = arena()
+		const hound = place(run, 'hound', 0, 2)
+		let jumped = false
+		for (let i = 0; i < 400 && hound.state !== 'recover'; i++) {
+			if (!jumped && hound.state === cue) jumped = jump(run)
+			update(run, 0.01)
+		}
+		assert.ok(jumped)
+		assert.equal(run.health, cue === 'leap' ? 100 : 80, cue)
+	}
+})
+
+test('a jump does not carry the player into or over a crate', () => {
+	const run = arena()
+	const crate = OBSTACLES[1]
+	run.player.set(4, 1.66, 8)
+	for (let i = 0; i < 300; i++) {
+		jump(run)
+		movePlayer(run, new Vector3(0, 0, -SPRINT_SPEED * 0.01))
+		update(run, 0.01)
+		assert.ok(crate.distanceToPoint(run.player.clone().setY(1)) >= 0.37)
+	}
+})
+
 test('a sentinel takes three body shots or one close headshot and drops shells', () => {
 	const body = arena()
 	const sentinel = place(body, 'sentinel', 0, 5)
@@ -430,4 +557,32 @@ test('a low crate blocks rifle rounds while the player can still see the head', 
 	assert.equal(trace(run, sentinel).hit, false)
 	const impacts = shootAt(run, sentinel, 1.76)
 	assert.ok(impacts?.some((impact) => impact.robot === sentinel))
+})
+
+test('the bodycam lens keeps the aim true and can be undone', () => {
+	assert.deepEqual(bend(0, 0, 16 / 9), { x: 0, y: 0 })
+	for (const aspect of [0.6, 1, 16 / 9, 21 / 9]) {
+		for (const [x, y] of [
+			[0.2, -0.1],
+			[-0.7, 0.4],
+			[1, 1],
+			[30, -4],
+		]) {
+			const bent = bend(x, y, aspect)
+			// The same mapping as the film shader, from the screen to the render.
+			const longest = Math.max(aspect, 1)
+			const radius =
+				((bent.x * aspect) / longest) ** 2 + (bent.y / longest) ** 2
+			const corner = (aspect * aspect + 1) / longest ** 2
+			const squeeze = (1 + BARREL * radius) / (1 + BARREL * corner)
+			assert.ok(Math.abs(bent.x * squeeze - x) < 1e-6)
+			assert.ok(Math.abs(bent.y * squeeze - y) < 1e-6)
+		}
+	}
+	// The corners stay filled, and the centre is as large as without the lens.
+	const { x, y } = bend(1, 1, 16 / 9)
+	assert.ok(Math.abs(x - 1) < 1e-6 && Math.abs(y - 1) < 1e-6)
+	const half = (fov: number) => Math.tan((fov * Math.PI) / 360)
+	const zoom = 1 + BARREL * 2
+	assert.ok(Math.abs(half(widen(50, 1)) / zoom - half(50)) < 1e-9)
 })

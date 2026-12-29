@@ -15,6 +15,10 @@ export const AIM_TIME = 1.15
 export const HOUND_HEALTH = 4
 export const SENTINEL_HEALTH = 28
 const WRECK_TIME = 14
+const HOUND_SPEED = 5.3
+const LEAP_TIME = 0.5
+/** Feet this high clear a leaping hound's jaws. */
+const BITE_HEIGHT = 0.45
 
 const PACING = {
 	Rookie: { rate: 0.82, bite: 12, round: 6 },
@@ -26,7 +30,10 @@ type Body = {
 	/** Contact point on the floor. */
 	position: Vector3
 	yaw: number
-	/** Metres walked. The model and footstep sounds share it, so feet do not slide. */
+	/**
+	 * Metres walked, counted slower at a gallop, where each stride covers more
+	 * ground. The model and footstep sounds share it, so feet do not slide.
+	 */
 	travel: number
 	speed: number
 	fall: number
@@ -137,6 +144,11 @@ function falling(run: Run, robot: Robot, dt: number) {
 	return false
 }
 
+/** How much longer a hound's stride gets as it speeds up to a gallop. */
+export function stretch(speed: number) {
+	return 1 + 0.5 * MathUtils.clamp((speed - HOUND_SPEED) / 3.2, 0, 1)
+}
+
 function walk(
 	run: Run,
 	robot: Robot,
@@ -163,7 +175,8 @@ function walk(
 	}
 	const stride = robot.kind === 'hound' ? 0.55 : 0.74
 	const previous = Math.floor(robot.travel / stride)
-	robot.travel += robot.position.distanceTo(before)
+	const longer = robot.kind === 'hound' ? stretch(robot.speed) : 1
+	robot.travel += robot.position.distanceTo(before) / longer
 	if (Math.floor(robot.travel / stride) !== previous)
 		emit(run, { type: 'step', robot })
 }
@@ -173,6 +186,14 @@ export function hurt(run: Run, damage: number, enemy: Enemy) {
 	if (!run.health) return
 	run.health = Math.max(0, run.health - damage)
 	if (!run.health) run.killer = enemy
+}
+
+/** How fast the player is getting away from a hound, in metres a second. */
+function escaping(run: Run, towards: Vector3, open: boolean) {
+	// Behind cover there is no straight line, so any movement counts.
+	if (!open) return run.velocity.length()
+	const distance = Math.max(0.001, towards.length())
+	return Math.max(0, run.velocity.dot(towards) / distance)
 }
 
 function advanceHound(run: Run, hound: Hound, dt: number) {
@@ -210,20 +231,28 @@ function advanceHound(run: Run, hound: Hound, dt: number) {
 				step.copy(flank)
 		}
 		turn(hound, step, dt * 9)
-		walk(run, hound, 5.3 * rate, dt, step.x, step.z)
+		// Nobody outruns a hound: it gallops just faster than its target flees.
+		const flight = escaping(run, towards, open)
+		const speed = Math.max(HOUND_SPEED * rate, flight + 2.2 * rate)
+		walk(run, hound, speed, dt, step.x, step.z)
 		// Only one hound commits at a time.
 		const busy = run.hounds.some(
 			(other) => other.state === 'crouch' || other.state === 'leap',
 		)
-		if (open && distance < 3.7 && !busy) {
+		if (open && distance < 3.7 - flight * 0.17 && !busy) {
 			enter(hound, 'crouch')
 			emit(run, { type: 'crouch', robot: hound })
 		}
 		return
 	}
 	if (hound.state === 'crouch') {
-		hound.speed = MathUtils.damp(hound.speed, 0, 14, dt)
 		turn(hound, towards, dt * 8)
+		const flight = escaping(run, towards, true)
+		// Gather for the jump on the run instead of letting the target get away.
+		if (flight > 1) {
+			step.copy(towards).normalize()
+			walk(run, hound, flight + 0.5, dt, step.x, step.z)
+		} else hound.speed = MathUtils.damp(hound.speed, 0, 14, dt)
 		if (hound.timer < 0.46 / rate) return
 		// Commit to a point. Sidestepping after the jump starts still works.
 		hound.leap
@@ -231,18 +260,17 @@ function advanceHound(run: Run, hound: Hound, dt: number) {
 			.addScaledVector(run.velocity, 0.12)
 			.setY(0)
 			.normalize()
-			.multiplyScalar(9.2)
+			.multiplyScalar(9.2 + flight * 0.5)
 		hound.yaw = Math.atan2(hound.leap.x, hound.leap.z)
 		hound.bitten = false
 		enter(hound, 'leap')
 		emit(run, { type: 'leap', robot: hound })
 		return
 	}
-	const flight = 0.5
-	const t = Math.min(1, hound.timer / flight)
+	const t = Math.min(1, hound.timer / LEAP_TIME)
 	slide(hound.position, hound.leap.x * dt, hound.leap.z * dt)
 	hound.position.y = 4 * 0.62 * t * (1 - t)
-	if (!hound.bitten && distance < 0.78) {
+	if (!hound.bitten && distance < 0.78 && run.lift < BITE_HEIGHT) {
 		hound.bitten = true
 		hound.leap.multiplyScalar(0.25)
 		hurt(run, bite, 'hound')
@@ -287,8 +315,8 @@ export function trace(run: Run, sentinel: Sentinel, sweep = 0) {
 		.normalize()
 	const ray = new Ray(origin, direction)
 	const reach = distanceToCover(ray)
-	const feet = run.player.clone().setY(0.25)
-	const head = run.player.clone().setY(1.72)
+	const feet = run.player.clone().setY(0.25 + run.lift)
+	const head = run.player.clone().setY(1.72 + run.lift)
 	const point = new Vector3()
 	const miss = ray.distanceSqToSegment(feet, head, point)
 	const distance = point.distanceTo(origin)

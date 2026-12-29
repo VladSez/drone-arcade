@@ -1,5 +1,5 @@
 import { MathUtils, Ray, Vector3 } from 'three'
-import { OBSTACLES, distanceToCover } from './arena.ts'
+import { OBSTACLES, SWITCHES, distanceToCover } from './arena.ts'
 import {
 	advanceRobots,
 	damageRobot,
@@ -19,6 +19,12 @@ export const LOAD_TIME = 0.62
 export const GATE_TIME = 22
 export const MAX_DRONES = 3
 export const SPRINT_SPEED = 6.35
+const EYE_HEIGHT = 1.66
+const JUMP_SPEED = 4.3
+/** A little stronger than real gravity, so a jump feels quick. Peaks at 0.77 m. */
+const GRAVITY = 12
+/** Time to regain footing, so that hopping nonstop is no way to avoid bites. */
+const FOOTING_TIME = 0.18
 type Wave = { drones?: number; hounds?: number; sentinels?: number }
 const OPENING: Wave[] = [{ drones: 1 }, { drones: 2 }, { hounds: 2 }]
 /** Each restored switch brings a stronger rotation. */
@@ -33,12 +39,12 @@ const ROTATIONS: Wave[][] = [
 ]
 const BREAK_TIME = 1.65
 const MAX_BODY_DAMAGE = 13
-export const SWITCHES = [
-	new Vector3(-11.4, 1.45, -8),
-	new Vector3(11.4, 1.45, 0),
-]
+export { SWITCHES }
 // Keep the cases and their markers clear of the inner rails at x = ±6.21.
 export const CACHE = [new Vector3(-5.64, 1, 9.5), new Vector3(5.64, 1, -4.5)]
+// A few steps off the way to each power box, and clear of the outer rails.
+export const MEDKITS = [new Vector3(-9.4, 0, -12.6), new Vector3(9.6, 0, -5.6)]
+export const MEDKIT_HEALTH = 35
 export const EXIT = new Vector3(0, 1.65, -17.5)
 export const DIFFICULTIES = ['Normal', 'Veteran', 'Rookie'] as const
 export type Difficulty = (typeof DIFFICULTIES)[number]
@@ -49,7 +55,7 @@ const PACING = {
 } as const
 
 export function startRun(difficulty: Difficulty) {
-	const player = new Vector3(0, 1.66, 13)
+	const player = new Vector3(0, EYE_HEIGHT, 13)
 	return {
 		difficulty,
 		health: 100,
@@ -67,7 +73,13 @@ export function startRun(difficulty: Difficulty) {
 		cooldown: 0,
 		player,
 		lastPosition: player.clone(),
+		/** Horizontal only. Enemies lead their attacks with it. */
 		velocity: new Vector3(),
+		/** Height of the feet above the floor, and how fast they are rising. */
+		lift: 0,
+		rise: 0,
+		airborne: false,
+		footing: 0,
 		drones: [] as Drone[],
 		hounds: [] as Hound[],
 		sentinels: [] as Sentinel[],
@@ -84,6 +96,7 @@ export function startRun(difficulty: Difficulty) {
 		won: false,
 		powered: SWITCHES.map(() => false),
 		collected: CACHE.map(() => false),
+		healed: MEDKITS.map(() => false),
 		gateTime: GATE_TIME,
 		hold: 0,
 		holdIndex: -1,
@@ -98,6 +111,28 @@ type Drone = {
 	attackIn: number
 	cue?: 'warning' | 'launch'
 	dive?: Vector3
+}
+
+/** Leave the ground. Returns false in the air or just after landing. */
+export function jump(run: Run) {
+	if (!run.health || run.airborne || run.footing > 0) return false
+	run.airborne = true
+	run.rise = JUMP_SPEED
+	return true
+}
+
+/** Carry a jump through the air. Runs on after death, so the body still falls. */
+export function advanceJump(run: Run, dt: number) {
+	run.footing = Math.max(0, run.footing - dt)
+	if (!run.airborne) return
+	run.lift += run.rise * dt - (GRAVITY * dt * dt) / 2
+	run.rise -= GRAVITY * dt
+	if (run.lift <= 0) {
+		run.lift = run.rise = 0
+		run.airborne = false
+		run.footing = FOOTING_TIME
+	}
+	run.player.y = EYE_HEIGHT + run.lift
 }
 
 export function movePlayer(run: Run, delta: Vector3) {
@@ -185,6 +220,14 @@ function finishWave(run: Run) {
 }
 
 /** One more drone hit would end the run. */
+/** The unused medkit within reach, or -1. */
+export function nearMedkit(run: Run) {
+	const { x, z } = run.player
+	return MEDKITS.findIndex(
+		(kit, i) => !run.healed[i] && Math.hypot(x - kit.x, z - kit.z) < 1.5,
+	)
+}
+
 export function lowHealth(run: Run) {
 	return run.health <= PACING[run.difficulty].damage
 }
@@ -331,8 +374,10 @@ function advanceDrone(run: Run, drone: Drone, dt: number) {
 export function update(run: Run, dt: number, interacting = false) {
 	if (dt <= 0 || run.won || run.health === 0) return
 	run.time += dt
+	advanceJump(run, dt)
 	run.velocity
 		.subVectors(run.player, run.lastPosition)
+		.setY(0)
 		.divideScalar(dt)
 		.clampLength(0, SPRINT_SPEED)
 	run.lastPosition.copy(run.player)
@@ -359,6 +404,12 @@ export function update(run: Run, dt: number, interacting = false) {
 			run.collected[i] = true
 			run.reserve += 4
 		}
+	}
+	// At full health a medkit stays where it is, ready for later.
+	const kit = run.health < 100 ? nearMedkit(run) : -1
+	if (kit >= 0) {
+		run.healed[kit] = true
+		run.health = Math.min(100, run.health + MEDKIT_HEALTH)
 	}
 	run.drops = run.drops.filter(({ position, shells }) => {
 		const { x, z } = run.player

@@ -9,25 +9,28 @@ Use Node 24 and pnpm 10. Run `pnpm install --frozen-lockfile` and `pnpm dev`, th
 | Action              | Controls                                                |
 | ------------------- | ------------------------------------------------------- |
 | Walk / sprint       | WASD / hold Shift                                       |
+| Jump                | Space                                                   |
 | Look                | Mouse or arrow keys                                     |
 | Fire / aim          | Left click or J / hold right click                      |
 | Reload              | R. Shooting interrupts the reload.                      |
 | Restore power       | Stand near A or B and hold E                            |
 | Collect four shells | Walk up to an orange case, or one dropped by a sentinel |
+| Restore 35 health   | Walk up to a green medkit while hurt                    |
 | Pause               | P or Esc                                                |
 | Restart             | R while paused, or Restart run in the pause menu        |
 | Sound / fullscreen  | M / F                                                   |
+| Bodycam on / off    | B, or Camera in the menu                                |
 
 A briefing explains the three objectives and the controls before each run. Nothing moves until you press Start run. During play, a checklist in the top left highlights the current objective.
 
-A warning appears for four seconds when one more drone hit would end the run, and again when you are down to three shells, counting loaded and spare. After that, the health or ammo panel stays orange. While ammo is low, the remaining cases are marked at any range.
+A warning appears for four seconds when one more drone hit would end the run, and again when you are down to three shells, counting loaded and spare. After that, the health or ammo panel stays orange. While ammo is low, the remaining cases are marked at any range, and while health is low, so are the two medkits.
 
 The first drone comes alone, then a pair, then two hounds. The first restored switch brings a sentinel, and mixed groups of up to three attack while the gate opens. Destroy a whole group to earn a shell for every enemy after the first. Use the countdown between waves to reload.
 
 | Enemy    | Attack                                                       | How to beat it                                                                                                                |
 | -------- | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
 | Drone    | Dives at you                                                 | One hit. Change direction as it launches, or put a crate in its path.                                                         |
-| Hound    | Runs around cover, crouches, then jumps and bites            | One good shot. Sidestep the jump.                                                                                             |
+| Hound    | Runs you down, crouches, then jumps and bites                | One good shot. Sidestep its leap or jump over it. You cannot outrun it.                                                       |
 | Sentinel | Aims a red laser for about a second, then fires three rounds | Three body shots or one close headshot. Break the line of sight, or sidestep once the laser locks. A solid hit interrupts it. |
 
 A flashing eye and double chirp warn you that a drone is lining up a dive. It anticipates your movement, even at a sprint. Change direction when the eye flares and the pitch drops. Once launched, a drone flies straight.
@@ -46,11 +49,19 @@ The title artwork was generated for this project. The playable scene, drone, rob
 
 With the dev server running, open the [fixed camera](http://127.0.0.1:5194/scripts/study.html), [close pass](http://127.0.0.1:5194/scripts/study.html?view=near), [iron sights](http://127.0.0.1:5194/scripts/study.html?view=aim) or [sunlit bay](http://127.0.0.1:5194/scripts/study.html?view=bay). These are staged poses drawn by the game renderer without the HUD. Add `&export` to a view URL to save a JPEG of the drawing buffer. The [timing view](http://127.0.0.1:5194/scripts/study.html?view=timing) reports a short moving-camera sample in the tab title. It uses a single drone and excludes the HUD and gameplay simulation.
 
+The [medkit](http://127.0.0.1:5194/scripts/study.html?view=medkit) view circles a pickup: `d` is the distance, `turn` the direction in radians and `y` the eye height.
+
+Add `&bodycam` to any view to see it through the bodycam.
+
 Freeze the damage effects at any moment with [blast](http://127.0.0.1:5194/scripts/study.html?view=blast&t=0.3), [wound](http://127.0.0.1:5194/scripts/study.html?view=wound&t=0.6) or [death](http://127.0.0.1:5194/scripts/study.html?view=death&t=1.6). `t` is the time in seconds. Add `&stress` to the timing view to overlap close explosions.
 
 Inspect a robot in any pose with the [robot study](http://127.0.0.1:5194/scripts/robots.html?kind=sentinel&state=aim&t=0.9&d=2). `kind` is `sentinel` or `hound`. `state` is any state listed in `src/ground.ts`, `d` is the distance in meters and `turn` is the heading in radians.
 
 Explosions combine noise-eroded smoke, cooling flame, streaked sparks and wreckage that collides with cover. Blood on the lens is a height field: the film shader derives its absorption, refraction and highlights from thickness. Camera shake is reduced when the system asks for reduced motion.
+
+The bodycam look is on by default and remembered in the browser. It adds sway and a slight lens bend, and leaves the colours, exposure and sharpness alone. Extra sway only rolls and shifts the camera, so shots still land on the reticle. `src/lens.ts` holds the lens curve, which also places the on-screen markers. With reduced motion, the sway shrinks.
+
+The dust in the air is lit by the sun's shadow map, so it shows up in the light shafts and fades in the shade. Specks near the camera are out of focus.
 
 The sun casts into a shared 4096-pixel shadow map. A half-resolution pass integrates visible sunlight along each viewing ray. The weapon has its own projection and depth buffer to avoid intersecting nearby cover. It uses the same sun shadow and filtered reflection probe as the room. One static probe approximates glossy reflections throughout the hall. Floor puddles use a separate live reflection. The floor bake adds 384 cosine-weighted rays per texel for diffuse light from windows and walls. The geometry used for baking omits small fittings and moving objects.
 
