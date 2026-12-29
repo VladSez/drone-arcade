@@ -51,3 +51,7 @@ Explosions combine noise-eroded smoke, cooling flame, streaked sparks and wrecka
 The sun casts into a shared 4096-pixel shadow map. A half-resolution pass integrates visible sunlight along each viewing ray. The weapon has its own projection and depth buffer to avoid intersecting nearby cover. It uses the same sun shadow and filtered reflection probe as the room. One static probe approximates glossy reflections throughout the hall. Floor puddles use a separate live reflection. The floor bake adds 384 cosine-weighted rays per texel for diffuse light from windows and walls. The geometry used for baking omits small fittings and moving objects.
 
 The blued steel and damaged plaster textures were generated for this game. Additional CC0 material scans from Poly Haven include [steel plate](https://polyhaven.com/a/metal_plate_02), [painted sheet metal](https://polyhaven.com/a/rusty_metal_sheet), [leather](https://polyhaven.com/a/fabric_leather_01) and the [Industrial Sunset panorama](https://polyhaven.com/a/industrial_sunset).
+
+## License
+
+The code is available under the [MIT License](LICENSE). It does not cover the audio in `sounds/`, the title artwork or the textures in `public/`, which keep the terms of their sources.
