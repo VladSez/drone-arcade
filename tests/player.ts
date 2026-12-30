@@ -1,5 +1,6 @@
 import { Ray, Vector3 } from 'three'
 import { distanceToCover, heading } from '../src/arena.ts'
+import { HOUND_SCALE, SENTINEL_SCALE } from '../src/ground.ts'
 import {
 	type Difficulty,
 	SWITCHES,
@@ -48,13 +49,17 @@ export function playthrough(difficulty: Difficulty, skill: Skill) {
 			})),
 			...run.hounds.map((hound) => ({
 				enemy: hound as object,
-				point: hound.position.clone().setY(hound.position.y + 0.55),
+				point: hound.position
+					.clone()
+					.setY(hound.position.y + 0.55 * HOUND_SCALE),
 				reach: 6.5,
 				danger: hound.state === 'crouch' ? 4 : 2,
 			})),
 			...run.sentinels.map((sentinel) => ({
 				enemy: sentinel as object,
-				point: sentinel.position.clone().setY(sentinel.position.y + 1.42),
+				point: sentinel.position
+					.clone()
+					.setY(sentinel.position.y + 1.42 * SENTINEL_SCALE),
 				// A laser gives the shooter away across the whole hall.
 				reach: ['aim', 'burst'].includes(sentinel.state) ? 22 : 8.5,
 				danger: sentinel.state === 'aim' ? 3 : 1.5,

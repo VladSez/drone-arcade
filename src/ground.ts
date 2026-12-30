@@ -8,6 +8,14 @@ const LOCK_TIME = 0.27
 export const AIM_TIME = 1.15
 export const HOUND_HEALTH = 4
 export const SENTINEL_HEALTH = 28
+/** Size of a sentinel against the original model, for its looks and hit volumes.
+ * It fires from the hip, so the same crates still stop its rounds.
+ */
+export const SENTINEL_SCALE = 1.2
+/** Size of a hound against the original model, for its looks and hit volumes. */
+export const HOUND_SCALE = 1.3
+/** The jaws sit further forward on a bigger hound, so it bites from further away. */
+const BITE_REACH = 0.2 + 0.58 * HOUND_SCALE
 const HOUND_SPEED = 5.3
 const LEAP_TIME = 0.5
 /** Feet this high clear a leaping hound's jaws. */
@@ -185,20 +193,22 @@ function walk(
 	if (limping(robot)) speed *= 0.54
 	robot.speed = MathUtils.damp(robot.speed, speed, 7, dt)
 	slide(robot.position, x * robot.speed * dt, z * robot.speed * dt)
+	const scale = robot.kind === 'hound' ? HOUND_SCALE : SENTINEL_SCALE
+	const space = 0.9 * scale
 	for (const other of robots(run)) {
 		if (other === robot) continue
 		const gap = offset
 			.subVectors(robot.position, other.position)
 			.setY(0)
 			.length()
-		if (gap < 0.9 && gap > 0.001)
+		if (gap < space && gap > 0.001)
 			slide(
 				robot.position,
-				(offset.x / gap) * (0.9 - gap) * 4 * dt,
-				(offset.z / gap) * (0.9 - gap) * 4 * dt,
+				(offset.x / gap) * (space - gap) * 4 * dt,
+				(offset.z / gap) * (space - gap) * 4 * dt,
 			)
 	}
-	const stride = robot.kind === 'hound' ? 0.55 : 0.74
+	const stride = (robot.kind === 'hound' ? 0.55 : 0.74) * scale
 	const previous = Math.floor(robot.travel / stride)
 	const longer = robot.kind === 'hound' ? stretch(robot.speed) : 1
 	robot.travel += robot.position.distanceTo(before) / longer
@@ -299,7 +309,7 @@ function advanceHound(run: Run, hound: Hound, dt: number) {
 	const t = Math.min(1, hound.timer / LEAP_TIME)
 	slide(hound.position, hound.leap.x * dt, hound.leap.z * dt)
 	hound.position.y = 4 * 0.62 * t * (1 - t)
-	if (!hound.bitten && distance < 0.78 && run.lift < BITE_HEIGHT) {
+	if (!hound.bitten && distance < BITE_REACH && run.lift < BITE_HEIGHT) {
 		hound.bitten = true
 		hound.leap.multiplyScalar(0.25)
 		hurt(run, bite, 'hound')
@@ -531,7 +541,14 @@ for (const side of [-1, 1]) {
 	const leg = side > 0 ? 'leftLeg' : 'rightLeg'
 	const rear = side > 0 ? 'leftRear' : 'rightRear'
 	SHAPES.sentinel.push(
-		[side * 0.16, 1.18, side > 0 ? 0.36 : 0.23, 0.075, 0.8, hand],
+		[
+			side * 0.14,
+			side > 0 ? 1.01 : 1.13,
+			side > 0 ? 0.385 : 0.2,
+			0.075,
+			0.8,
+			hand,
+		],
 		[side * 0.29, 1.44, 0, 0.115, 0.8, arm],
 		[side * 0.29, 1.26, 0.06, 0.112, 0.8, arm],
 	)
@@ -582,15 +599,16 @@ export function strike(
 			check(target.radius, target.damage, target.zone)
 		}
 	} else {
-		const sin = Math.sin(robot.yaw)
-		const cos = Math.cos(robot.yaw)
+		const scale = robot.kind === 'hound' ? HOUND_SCALE : SENTINEL_SCALE
+		const sin = Math.sin(robot.yaw) * scale
+		const cos = Math.cos(robot.yaw) * scale
 		for (const [x, y, z, radius, value, part] of SHAPES[robot.kind]) {
 			sphere.center.set(
 				robot.position.x + sin * z + cos * x,
-				robot.position.y + y,
+				robot.position.y + y * scale,
 				robot.position.z + cos * z - sin * x,
 			)
-			check(radius, value, part)
+			check(radius * scale, value, part)
 		}
 	}
 	return { distance, damage, zone }

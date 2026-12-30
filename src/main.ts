@@ -20,7 +20,7 @@ import {
 	startRun,
 	update,
 } from './simulation.ts'
-import { robots } from './ground.ts'
+import { HOUND_SCALE, SENTINEL_SCALE, robots } from './ground.ts'
 import {
 	burst,
 	charge,
@@ -221,7 +221,7 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 			const { position, kind } = robot
 			const heavy = kind === 'sentinel'
 			const middle = position.clone()
-			middle.y += heavy ? 1.3 : 0.5
+			middle.y += heavy ? 1.3 * SENTINEL_SCALE : 0.5 * HOUND_SCALE
 			if (type === 'land') {
 				landing(heavy, middle)
 				thud(position, heavy ? 1 : 0.45)
@@ -664,7 +664,8 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 		}
 		for (const robot of robots(run)) {
 			const middle = robot.position.clone()
-			middle.y += robot.kind === 'sentinel' ? 1.2 : 0.5
+			middle.y +=
+				robot.kind === 'sentinel' ? 1.2 * SENTINEL_SCALE : 0.5 * HOUND_SCALE
 			const local = camera.worldToLocal(middle.clone())
 			const screen = locate(middle)
 			if (local.z < 0 && Math.abs(screen.x) <= 1 && Math.abs(screen.y) <= 1) {

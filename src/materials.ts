@@ -103,3 +103,50 @@ export function bluedMetal(tint: number, finish: number) {
 	}
 	return metal
 }
+
+/** Thick paint over steel. It chips along the bevels, then rust runs from the chips. */
+export function armorPaint(tint: number) {
+	const paint = new T.MeshStandardMaterial({
+		...scanned('metal_plate_02'),
+		color: tint,
+		metalness: 0.3,
+		roughness: 1,
+		envMapIntensity: 1.25,
+	})
+	paint.normalScale.setScalar(0.45)
+	paint.onBeforeCompile = (shader) => {
+		shader.vertexShader =
+			'attribute float edge;\nvarying float vEdge;\n' +
+			shader.vertexShader.replace(
+				'#include <begin_vertex>',
+				'#include <begin_vertex>\nvEdge=edge;',
+			)
+		shader.fragmentShader =
+			'varying float vEdge;\nfloat bare;\n' +
+			shader.fragmentShader
+				.replace(
+					'#include <map_fragment>',
+					`
+			vec3 stain=texture2D(map,vMapUv).rgb;
+			float grain=smoothstep(.035,.17,texture2D(map,vMapUv*2.7+.31).g);
+			float chip=smoothstep(.15,.21,stain.g)*smoothstep(.35,.7,grain);
+			bare=clamp(vEdge*(.35+.65*smoothstep(.1,.45,grain))+.7*chip,0.,1.);
+			float rust=smoothstep(.02,.075,stain.r-stain.b);
+			diffuseColor.rgb*=.5*(.6+.7*smoothstep(.03,.17,stain.g));
+			diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.17,.065,.024),.42*rust);
+			diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.62,.6,.56),.9*bare);
+		`,
+				)
+				.replace(
+					'#include <roughnessmap_fragment>',
+					`
+			float roughnessFactor=mix(.42+.4*texture2D(roughnessMap,vRoughnessMapUv).g,.3,bare);
+		`,
+				)
+				.replace(
+					'#include <metalnessmap_fragment>',
+					'float metalnessFactor=mix(metalness,.92,bare);',
+				)
+	}
+	return paint
+}

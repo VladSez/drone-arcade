@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { box, combine, cylinder, glow, line, ring } from './models.ts'
+import { box, combine, cylinder, glow, line, plate, ring } from './models.ts'
 import {
 	COPPER,
 	ENAMEL,
@@ -10,8 +10,14 @@ import {
 	SLEEVE,
 } from './drone.ts'
 import { bearing, bend, level, piston, rod } from './linkage.ts'
-import { bluedMetal } from './materials.ts'
-import { limping, MUZZLE_HEIGHT, type Sentinel, type Zone } from './ground.ts'
+import { armorPaint, bluedMetal } from './materials.ts'
+import {
+	limping,
+	MUZZLE_HEIGHT,
+	SENTINEL_SCALE,
+	type Sentinel,
+	type Zone,
+} from './ground.ts'
 
 const THIGH = 0.45
 const SHIN = 0.43
@@ -21,9 +27,25 @@ const FOREARM = 0.27
 const HIP = { x: 0.135, y: -0.035 }
 const SHOULDER = { x: 0.278, y: 0.445 }
 
-// Lighter than the drones' housings, so the open frame reads against dark walls.
-const STEEL = bluedMetal(0x828b8d, 0.34)
-const BRIGHT = bluedMetal(0xcdd2d0, 0.28)
+// Painted armor over a bare frame. Dark joints separate the two.
+const STEEL = bluedMetal(0x596163, 0.36)
+const BRIGHT = bluedMetal(0xa9b0af, 0.27)
+const ARMOR = armorPaint(0xc3c2b0)
+const HAZARD = armorPaint(0xff6a1c)
+const EMBER = new T.MeshBasicMaterial({ color: new T.Color(5.5, 0.16, 0.02) })
+
+type Outline = [number, number][]
+/** Flip a plate drawn for the left side, where X points outward. */
+function facing(outline: Outline, side: number): Outline {
+	return outline.map(([x, y]) => [x * side, y])
+}
+/** Complete an outline that is symmetrical about the vertical axis. */
+function mirrored(half: Outline): Outline {
+	return [
+		...half,
+		...half.toReversed().map(([x, y]): [number, number] => [-x, y]),
+	]
+}
 
 /** Build at skeletal proportions, then thicken around the bone. */
 function part(build: (group: T.Group) => void, width = 1, depth = width) {
@@ -64,6 +86,38 @@ function pelvis() {
 				)
 			}
 			cylinder(g, COPPER, 0, 0.066, -0.005, 0.043, 0.018, 28)
+			const front = plate(
+				g,
+				ARMOR,
+				mirrored([
+					[0.058, 0.062],
+					[0.066, 0.02],
+					[0.036, -0.075],
+					[0.014, -0.115],
+				]),
+				0.026,
+			)
+			front.position.set(0, 0.005, 0.092)
+			front.rotation.x = 0.1
+			box(g, HAZARD, 0, 0.034, 0.108, 0.05, 0.009, 0.004)
+			for (const side of [-1, 1]) {
+				// Loose skirts hang over the hip bearings.
+				const skirt = plate(
+					g,
+					ARMOR,
+					[
+						[-0.066, 0.05],
+						[0.05, 0.062],
+						[0.066, 0.01],
+						[0.044, -0.085],
+						[-0.03, -0.1],
+						[-0.07, -0.03],
+					],
+					0.018,
+				)
+				skirt.position.set(side * 0.183, 0.02, 0.004)
+				skirt.rotation.set(0, (side * Math.PI) / 2, side * 0.17)
+			}
 		},
 		1.28,
 		1.3,
@@ -86,7 +140,39 @@ function thigh() {
 					0.58,
 				)
 			piston(g, [0, -0.05, -0.045], [0, -THIGH + 0.03, -0.044], 0.018, 0.5)
-			box(g, STEEL, 0, -0.12, 0.049, 0.05, 0.15, 0.013, 0.006)
+			const cuisse = plate(
+				g,
+				ARMOR,
+				mirrored([
+					[0.036, -0.055],
+					[0.048, -0.13],
+					[0.043, -0.24],
+					[0.026, -0.34],
+				]),
+				0.026,
+				0.005,
+				(p) => (p.z -= 9 * p.x * p.x),
+			)
+			cuisse.position.z = 0.071
+			box(g, SLEEVE, 0, -0.135, 0.084, 0.03, 0.006, 0.004)
+			box(g, SLEEVE, 0, -0.15, 0.084, 0.03, 0.006, 0.004)
+			for (const side of [-1, 1]) {
+				const flank = plate(
+					g,
+					ARMOR,
+					[
+						[-0.036, -0.08],
+						[0.034, -0.07],
+						[0.044, -0.16],
+						[0.024, -0.3],
+						[-0.022, -0.27],
+					],
+					0.012,
+					0.004,
+				)
+				flank.position.x = side * 0.056
+				flank.rotation.y = (side * Math.PI) / 2
+			}
 			line(
 				g,
 				SLEEVE,
@@ -97,7 +183,6 @@ function thigh() {
 				],
 				0.0075,
 			)
-			box(g, BRIGHT, 0, -0.27, 0.05, 0.036, 0.1, 0.012, 0.005)
 			bearing(g, 0, -THIGH, 0, 0.05, 0.075)
 		},
 		1.5,
@@ -137,6 +222,20 @@ function shin() {
 				],
 				0.005,
 			)
+			const calf = plate(
+				g,
+				ARMOR,
+				mirrored([
+					[0.026, -0.07],
+					[0.04, -0.13],
+					[0.032, -0.24],
+					[0.014, -0.31],
+				]),
+				0.022,
+				0.005,
+				(p) => (p.z += 8 * p.x * p.x),
+			)
+			calf.position.z = -0.066
 			bearing(g, 0, -SHIN, 0, 0.034, 0.062)
 		},
 		1.45,
@@ -145,22 +244,138 @@ function shin() {
 }
 
 function foot() {
-	return part(
-		(g) => {
-			box(g, STEEL, 0, -0.032, 0.035, 0.07, 0.036, 0.14, 0.012)
-			box(g, BRIGHT, 0, -0.052, -0.058, 0.056, 0.05, 0.052, 0.013)
-			piston(g, [0, -0.005, -0.04], [0, -0.03, 0.085], 0.0085)
-			for (const x of [-0.029, 0, 0.029]) {
-				box(g, BRIGHT, x, -0.056, 0.132, 0.023, 0.026, 0.075, 0.008)
-				box(g, SLEEVE, x, -0.075, 0.132, 0.024, 0.016, 0.082, 0.005)
-				cylinder(g, STEEL, x, -0.045, 0.1, 0.0125, 0.021, 14).rotation.z =
-					Math.PI / 2
-			}
-			box(g, SLEEVE, 0, -0.077, -0.055, 0.06, 0.014, 0.06, 0.005)
-		},
-		1.3,
-		1.12,
+	return part((g) => {
+		// A cast instep over two cleated toes, broad enough for the weight.
+		const instep = plate(
+			g,
+			ARMOR,
+			[
+				[-0.085, -0.012],
+				[-0.035, 0.034],
+				[0.03, 0.03],
+				[0.112, -0.022],
+				[0.118, -0.058],
+				[-0.085, -0.058],
+			],
+			0.116,
+			0.009,
+			(p) => (p.z *= 1 - 2.6 * Math.max(0, p.y + 0.03)),
+		)
+		// Outline X runs along the foot.
+		instep.rotation.y = -Math.PI / 2
+		box(g, SLEEVE, 0, -0.068, 0.012, 0.108, 0.026, 0.19, 0.008)
+		for (const side of [-1, 1]) {
+			const toe = plate(
+				g,
+				STEEL,
+				[
+					[0.108, -0.028],
+					[0.152, -0.04],
+					[0.185, -0.066],
+					[0.182, -0.08],
+					[0.108, -0.08],
+				],
+				0.05,
+				0.006,
+			)
+			toe.rotation.y = -Math.PI / 2
+			toe.position.x = side * 0.0295
+			toe.updateMatrix()
+			piston(g, [side * 0.044, 0.0, -0.05], [side * 0.05, -0.03, 0.08], 0.0095)
+			for (let i = 0; i < 3; i++)
+				box(
+					g,
+					SLEEVE,
+					side * 0.0295,
+					-0.079,
+					0.122 + i * 0.022,
+					0.05,
+					0.012,
+					0.01,
+				)
+		}
+		const heel = plate(
+			g,
+			STEEL,
+			mirrored([
+				[0.034, 0.01],
+				[0.046, -0.04],
+				[0.038, -0.08],
+			]),
+			0.026,
+		)
+		heel.position.z = -0.088
+	})
+}
+
+/** Two overlapping shells, open underneath so the arm can swing. */
+function pauldron(side: number) {
+	const g = new T.Group()
+	const narrow = (p: T.Vector3) => {
+		p.z *= 1 - 1.5 * Math.max(0, 0.03 - p.y)
+	}
+	plate(
+		g,
+		ARMOR,
+		facing(
+			[
+				[-0.062, 0.062],
+				[-0.03, 0.098],
+				[0.052, 0.09],
+				[0.112, 0.042],
+				[0.13, -0.03],
+				[0.112, -0.036],
+				[0.09, 0.022],
+				[0.04, 0.062],
+				[-0.03, 0.068],
+				[-0.058, 0.05],
+			],
+			side,
+		),
+		0.2,
+		0.008,
+		narrow,
 	)
+	const lame = plate(
+		g,
+		ARMOR,
+		facing(
+			[
+				[0.088, 0.02],
+				[0.112, 0.0],
+				[0.118, -0.06],
+				[0.1, -0.112],
+				[0.086, -0.108],
+				[0.098, -0.058],
+			],
+			side,
+		),
+		0.16,
+		0.006,
+		narrow,
+	)
+	lame.position.x = -side * 0.003
+	const stripe = plate(
+		g,
+		HAZARD,
+		facing(
+			[
+				[-0.028, 0.0995],
+				[0.0525, 0.0918],
+				[0.1135, 0.0435],
+				[0.108, 0.0385],
+				[0.05, 0.086],
+				[-0.028, 0.094],
+			],
+			side,
+		),
+		0.022,
+		0.0015,
+	)
+	stripe.position.z = side > 0 ? 0.052 : -0.052
+	for (const z of [-0.07, 0.07])
+		cylinder(g, STEEL, side * 0.02, 0.096, z * 0.95, 0.0085, 0.01, 6)
+	return g
 }
 
 function ribcage() {
@@ -264,6 +479,93 @@ function ribcage() {
 			box(g, ORANGE, 0, 0.385, -0.1665, 0.115, 0.013, 0.003)
 			for (let i = 0; i < 4; i++)
 				box(g, SLEEVE, 0, 0.297 + i * 0.013, -0.1665, 0.07, 0.005, 0.003)
+			// A sealed core fills the space behind the armor.
+			box(g, SLEEVE, 0, 0.1, 0.002, 0.105, 0.21, 0.1, 0.03)
+			box(g, GRAPHITE, 0, 0.34, 0.03, 0.2, 0.25, 0.13, 0.04)
+			// Overlapping belly plates bend with the spine.
+			for (let i = 0; i < 3; i++) {
+				const belly = plate(
+					g,
+					i === 1 ? STEEL : ARMOR,
+					mirrored([
+						[0.056 + i * 0.012, 0.034],
+						[0.062 + i * 0.012, 0.012],
+						[0.044 + i * 0.012, -0.03],
+					]),
+					0.02,
+					0.005,
+					(p) => (p.z -= 5 * p.x * p.x),
+				)
+				belly.position.set(0, 0.04 + i * 0.058, 0.066 + i * 0.009)
+				belly.rotation.x = 0.16
+			}
+			for (const side of [-1, 1]) {
+				// Heat exchangers either side of the battery, with glowing cores.
+				cylinder(g, GRAPHITE, side * 0.108, 0.35, -0.128, 0.034, 0.22, 24)
+				for (let i = 0; i < 7; i++)
+					cylinder(
+						g,
+						STEEL,
+						side * 0.108,
+						0.265 + i * 0.028,
+						-0.128,
+						0.041,
+						0.011,
+						24,
+					)
+				cylinder(g, SLEEVE, side * 0.108, 0.466, -0.128, 0.03, 0.03, 24)
+				cylinder(g, EMBER, side * 0.108, 0.476, -0.128, 0.02, 0.014, 20)
+				// A raised collar protects the neck from the sides.
+				const gorget = plate(
+					g,
+					ARMOR,
+					facing(
+						[
+							[-0.075, 0],
+							[0.07, 0.004],
+							[0.052, 0.062],
+							[-0.045, 0.078],
+							[-0.08, 0.045],
+						],
+						1,
+					),
+					0.018,
+				)
+				gorget.position.set(side * 0.088, 0.476, -0.006)
+				gorget.rotation.set(0, (side * Math.PI) / 2, -side * 0.24)
+				// Sloping armor covers the collar bone.
+				const trapezius = plate(
+					g,
+					ARMOR,
+					facing(
+						[
+							[0.045, 0.062],
+							[0.045, -0.07],
+							[0.185, -0.062],
+							[0.2, 0.03],
+							[0.12, 0.074],
+						],
+						side,
+					),
+					0.018,
+				)
+				trapezius.position.set(0, 0.518, 0.006)
+				trapezius.rotation.set(-Math.PI / 2 + 0.22, side * 0.1, 0)
+				const shoulder = pauldron(side)
+				// Undo this part's widening for the finished shapes.
+				for (const piece of [...shoulder.children] as T.Mesh[]) {
+					piece.updateMatrix()
+					piece.geometry = piece.geometry.clone().applyMatrix4(piece.matrix)
+					piece.geometry.translate(side * SHOULDER.x, SHOULDER.y, 0)
+					piece.geometry.scale(1 / 1.24, 1, 1 / 1.26)
+					piece.position.set(0, 0, 0)
+					piece.rotation.set(0, 0, 0)
+					piece.scale.set(1, 1, 1)
+					g.add(piece)
+				}
+			}
+			cylinder(g, GRAPHITE, -0.062, 0.56, -0.142, 0.004, 0.26, 10)
+			cylinder(g, SLEEVE, -0.062, 0.45, -0.142, 0.009, 0.06, 12)
 		},
 		1.24,
 		1.26,
@@ -277,8 +579,45 @@ function upperArm() {
 		rod(g, STEEL, [0, -0.045, 0], [0, -0.15, 0], 0.0265)
 		piston(g, [0, -0.03, 0.036], [0, -ARM + 0.025, 0.031], 0.0125)
 		piston(g, [0, -0.045, -0.034], [0, -ARM + 0.01, -0.03], 0.0115, 0.44)
-		// Unequal shoulder guards suggest field repairs.
-		box(g, STEEL, 0, 0.032, 0, 0.082, 0.03, 0.105, 0.013)
+		const guard = plate(
+			g,
+			ARMOR,
+			mirrored([
+				[0.026, -0.1],
+				[0.036, -0.14],
+				[0.026, -0.235],
+			]),
+			0.018,
+		)
+		guard.position.z = 0.056
+		for (const side of [-1, 1]) {
+			const wrap = plate(
+				g,
+				ARMOR,
+				[
+					[-0.036, -0.075],
+					[0.036, -0.085],
+					[0.04, -0.15],
+					[0.018, -0.235],
+					[-0.03, -0.215],
+				],
+				0.012,
+				0.004,
+			)
+			wrap.position.x = side * 0.038
+			wrap.rotation.y = (side * Math.PI) / 2
+		}
+		const inner = plate(
+			g,
+			STEEL,
+			mirrored([
+				[0.024, -0.07],
+				[0.03, -0.13],
+				[0.018, -0.21],
+			]),
+			0.014,
+		)
+		inner.position.z = -0.05
 		bearing(g, 0, -ARM, 0, 0.0345, 0.056)
 	}, 1.42)
 }
@@ -297,6 +636,46 @@ function forearm() {
 		rod(g, SLEEVE, [0, -0.15, 0], [0, -0.17, 0], 0.0235)
 		piston(g, [0, -0.035, -0.029], [0, -FOREARM + 0.03, -0.018], 0.0095)
 		cylinder(g, BRIGHT, 0, -FOREARM + 0.012, 0, 0.0225, 0.021, 20)
+		// A three-sided gauntlet, widest below the elbow.
+		const outer = plate(
+			g,
+			ARMOR,
+			mirrored([
+				[0.026, 0.02],
+				[0.037, -0.05],
+				[0.024, -0.225],
+			]),
+			0.016,
+		)
+		outer.position.z = 0.047
+		const inner = plate(
+			g,
+			STEEL,
+			mirrored([
+				[0.024, -0.05],
+				[0.031, -0.09],
+				[0.021, -0.2],
+			]),
+			0.014,
+		)
+		inner.position.z = -0.044
+		for (const side of [-1, 1]) {
+			const cheek = plate(
+				g,
+				ARMOR,
+				[
+					[-0.03, -0.035],
+					[0.034, -0.03],
+					[0.03, -0.215],
+					[-0.012, -0.19],
+				],
+				0.012,
+				0.004,
+			)
+			cheek.position.set(side * 0.042, 0, 0.008)
+			cheek.rotation.y = (side * Math.PI) / 2
+		}
+		box(g, HAZARD, 0, -0.182, 0.0555, 0.04, 0.011, 0.003)
 	}, 1.4)
 }
 
@@ -369,113 +748,92 @@ function neck() {
 	}, 1.4)
 }
 
+/** The machinery under the helmet: a sensor bar, jaw hinges and coolant lines. */
 function head() {
-	return part(
-		(g) => {
-			// A narrow machined cranium above an instrument face, not a human skull.
-			for (const side of [-1, 1]) {
-				const seam = new T.Mesh(
-					new T.TorusGeometry(0.1, 0.0032, 6, 36, Math.PI * 0.94),
+	return part((g) => {
+		box(g, GRAPHITE, 0, 0.1, -0.016, 0.106, 0.11, 0.14, 0.03)
+		for (let i = 0; i < 4; i++)
+			box(g, STEEL, 0, 0.158, -0.06 + i * 0.026, 0.07, 0.01, 0.012, 0.003)
+		box(g, SLEEVE, 0, 0.081, 0.058, 0.118, 0.036, 0.05, 0.008)
+		// One large optic in a slit, and a dimmer range finder beside it.
+		box(g, EMBER, -0.022, 0.081, 0.0835, 0.05, 0.0042, 0.003)
+		for (const [r, d, material] of [
+			[0.0175, 0.016, BRIGHT],
+			[0.0142, 0.021, SLEEVE],
+			[0.0095, 0.025, RED],
+		] as const)
+			cylinder(g, material, 0.03, 0.081, 0.08, r, d, 28).rotation.x =
+				Math.PI / 2
+		for (const side of [-1, 1]) {
+			cylinder(
+				g,
+				STEEL,
+				side * 0.066,
+				0.062,
+				-0.008,
+				0.026,
+				0.022,
+				28,
+			).rotation.z = Math.PI / 2
+			cylinder(
+				g,
+				SLEEVE,
+				side * 0.074,
+				0.062,
+				-0.008,
+				0.015,
+				0.014,
+				20,
+			).rotation.z = Math.PI / 2
+			piston(
+				g,
+				[side * 0.06, 0.05, -0.012],
+				[side * 0.043, 0.004, 0.05],
+				0.0075,
+			)
+			line(
+				g,
+				side > 0 ? COPPER : SLEEVE,
+				[
+					[side * 0.05, 0.05, -0.07],
+					[side * 0.066, 0.0, -0.075],
+					[side * 0.05, -0.05, -0.05],
+				],
+				0.007,
+			)
+		}
+		// A plough-shaped jaw, vented along both sides.
+		const jaw = plate(
+			g,
+			STEEL,
+			[
+				[0.092, 0.05],
+				[0.103, 0.018],
+				[0.088, -0.024],
+				[0.05, -0.034],
+				[-0.01, 0.006],
+				[-0.012, 0.05],
+			],
+			0.1,
+			0.008,
+			(p) => (p.z *= 1.12 - 4 * p.x + 1.5 * p.y),
+		)
+		jaw.rotation.y = -Math.PI / 2
+		for (const side of [-1, 1])
+			for (let i = 0; i < 3; i++) {
+				const vent = box(
+					g,
 					SLEEVE,
+					side * 0.0435,
+					0.03 - i * 0.014,
+					0.058 - i * 0.003,
+					0.012,
+					0.0065,
+					0.034,
 				)
-				seam.scale.set(1.01, 0.83, 1)
-				seam.rotation.set(0, Math.PI / 2, 0)
-				seam.position.set(side * 0.026, 0.0995, -0.012)
-				g.add(seam)
-				box(
-					g,
-					BRIGHT,
-					side * 0.062,
-					0.049,
-					0.03,
-					0.018,
-					0.064,
-					0.074,
-					0.008,
-				).rotation.z = -side * 0.2
-				box(
-					g,
-					STEEL,
-					side * 0.047,
-					0.006,
-					0.045,
-					0.016,
-					0.052,
-					0.067,
-					0.007,
-				).rotation.z = side * 0.24
-				cylinder(
-					g,
-					BRIGHT,
-					side * 0.077,
-					0.085,
-					-0.012,
-					0.025,
-					0.014,
-					28,
-				).rotation.z = Math.PI / 2
-				cylinder(
-					g,
-					SLEEVE,
-					side * 0.081,
-					0.085,
-					-0.012,
-					0.016,
-					0.014,
-					24,
-				).rotation.z = Math.PI / 2
-				piston(
-					g,
-					[side * 0.066, 0.066, -0.026],
-					[side * 0.05, 0.0, 0.046],
-					0.0062,
-				)
-				rod(
-					g,
-					COPPER,
-					[side * 0.04, 0.02, -0.06],
-					[side * 0.064, 0.07, -0.05],
-					0.0045,
-				)
+				vent.rotation.y = -side * 0.25
 			}
-			box(g, STEEL, 0, 0.109, 0.074, 0.123, 0.023, 0.04, 0.01).rotation.x = 0.2
-			box(g, SLEEVE, 0, 0.078, 0.066, 0.112, 0.042, 0.04, 0.012)
-			box(g, BRIGHT, 0, 0.049, 0.081, 0.083, 0.016, 0.028, 0.006)
-			// One off-center optic and two dark range-finding cameras.
-			for (const [r, d, material] of [
-				[0.0205, 0.018, BRIGHT],
-				[0.0165, 0.023, SLEEVE],
-				[0.011, 0.027, RED],
-			] as const)
-				cylinder(g, material, 0.026, 0.079, 0.086, r, d, 28).rotation.x =
-					Math.PI / 2
-			for (const [x, y, r] of [
-				[-0.018, 0.084, 0.0092],
-				[-0.038, 0.075, 0.0068],
-			]) {
-				cylinder(g, BRIGHT, x, y, 0.086, r, 0.014, 20).rotation.x = Math.PI / 2
-				cylinder(g, SLEEVE, x, y, 0.088, r * 0.72, 0.016, 20).rotation.x =
-					Math.PI / 2
-			}
-			// Cooling vanes take the place of a mouth.
-			box(g, SLEEVE, 0, 0.012, 0.062, 0.066, 0.052, 0.04, 0.009)
-			for (let i = 0; i < 5; i++)
-				box(
-					g,
-					BRIGHT,
-					-0.026 + i * 0.013,
-					0.011,
-					0.085,
-					0.0048,
-					0.046,
-					0.009,
-					0.002,
-				)
-			box(g, STEEL, 0, -0.019, 0.064, 0.076, 0.015, 0.046, 0.006)
-		},
-		1.14,
-		1.08,
-	)
+	})
 }
 
 function rifle() {
@@ -494,12 +852,18 @@ function rifle() {
 					0.027,
 					0.013,
 				)
-		cylinder(g, GRAPHITE, 0, 0.012, 0.39, 0.0125, 0.17, 20).rotation.x =
+		cylinder(g, GRAPHITE, 0, 0.012, 0.39, 0.0165, 0.17, 20).rotation.x =
 			Math.PI / 2
-		cylinder(g, FRAME, 0, 0.012, 0.452, 0.0195, 0.066, 20).rotation.x =
+		cylinder(g, FRAME, 0, 0.012, 0.452, 0.027, 0.076, 8).rotation.x =
 			Math.PI / 2
+		// A slotted heat shield around the barrel.
+		for (const side of [-1, 1])
+			for (const y of [-0.012, 0.036])
+				rod(g, STEEL, [side * 0.024, y, 0.3], [side * 0.024, y, 0.415], 0.0055)
+		for (const z of [0.335, 0.375, 0.412])
+			cylinder(g, STEEL, 0, 0.012, z, 0.034, 0.011, 8).rotation.x = Math.PI / 2
 		for (let i = 0; i < 3; i++)
-			box(g, SLEEVE, 0, 0.012, 0.435 + i * 0.016, 0.041, 0.012, 0.006)
+			box(g, SLEEVE, 0, 0.012, 0.432 + i * 0.019, 0.057, 0.014, 0.008)
 		box(g, GRAPHITE, 0, 0.049, 0.09, 0.022, 0.014, 0.37, 0.003)
 		for (let i = 0; i < 17; i++)
 			box(g, SLEEVE, 0, 0.058, -0.075 + i * 0.0205, 0.023, 0.006, 0.009)
@@ -508,18 +872,36 @@ function rifle() {
 		box(g, SLEEVE, 0, -0.012, -0.245, 0.038, 0.105, 0.05, 0.012)
 		box(g, SLEEVE, 0, -0.082, -0.075, 0.033, 0.105, 0.045, 0.01).rotation.x =
 			-0.28
-		for (let i = 0; i < 4; i++)
-			box(
+		// A side-hung ammunition box feeds a short belt.
+		const crate = plate(
+			g,
+			ARMOR,
+			[
+				[-0.055, 0.045],
+				[0.062, 0.045],
+				[0.07, -0.05],
+				[0.05, -0.075],
+				[-0.045, -0.075],
+				[-0.06, -0.05],
+			],
+			0.085,
+			0.006,
+		)
+		crate.position.set(0.012, -0.088, 0.07)
+		crate.rotation.y = -Math.PI / 2
+		for (let i = 0; i < 6; i++) {
+			const a = i / 5
+			cylinder(
 				g,
-				i % 2 ? SLEEVE : GRAPHITE,
-				0,
-				-0.055 - i * 0.034,
-				0.062 + i * i * 0.0032,
-				0.029,
-				0.037,
+				COPPER,
+				0.038 + 0.02 * Math.sin(a * Math.PI),
+				0.012 - a * 0.06,
+				0.075,
+				0.0062,
 				0.06,
-				0.006,
-			).rotation.x = -i * 0.065
+				10,
+			).rotation.x = Math.PI / 2
+		}
 		box(g, ORANGE, 0.0235, 0.012, -0.045, 0.002, 0.024, 0.06)
 		// Laser designator under the barrel.
 		box(g, GRAPHITE, 0, -0.037, 0.3, 0.032, 0.03, 0.095, 0.008)
@@ -532,85 +914,207 @@ function rifle() {
 
 const PELVIS = pelvis()
 const THIGH_MODEL = thigh()
-const GUARD = part(
-	(g) => {
-		// The front blade gives the lower leg a readable silhouette.
-		const blade = box(g, STEEL, 0, -0.175, 0.034, 0.034, 0.27, 0.02, 0.009)
-		blade.rotation.x = 0.045
-		box(g, BRIGHT, 0, -0.045, 0.042, 0.052, 0.062, 0.018, 0.008)
-	},
-	1.45,
-	1.38,
-)
-const CHEST = part(
-	(g) => {
-		// The split sternum leaves the cell's status light visible.
-		for (const side of [-1, 1]) {
-			const plate = box(
-				g,
-				STEEL,
-				side * 0.031,
-				0.345,
-				0.096,
-				0.043,
-				0.2,
-				0.018,
+const GUARD = part((g) => {
+	// Knee cap and shin in one casting, creased down the middle.
+	const shin = plate(
+		g,
+		ARMOR,
+		mirrored([
+			[0.036, 0.052],
+			[0.062, 0.018],
+			[0.056, -0.055],
+			[0.068, -0.12],
+			[0.062, -0.21],
+			[0.042, -0.35],
+			[0.02, -0.375],
+		]),
+		0.034,
+		0.007,
+		(p) => (p.z -= 0.55 * Math.abs(p.x)),
+	)
+	shin.position.set(0, 0, 0.092)
+	shin.rotation.x = 0.06
+	const cap = plate(
+		g,
+		STEEL,
+		mirrored([
+			[0.022, 0.04],
+			[0.04, 0.012],
+			[0.03, -0.04],
+		]),
+		0.022,
+		0.006,
+	)
+	cap.position.set(0, -0.002, 0.108)
+	for (const side of [-1, 1])
+		box(g, SLEEVE, side * 0.03, -0.165, 0.094, 0.026, 0.007, 0.01).rotation.y =
+			side * 0.5
+	box(g, HAZARD, 0, -0.285, 0.1, 0.012, 0.05, 0.014).rotation.x = 0.06
+})
+const CHEST = part((g) => {
+	for (const side of [-1, 1]) {
+		const breast = new T.Group()
+		const pectoral = plate(
+			breast,
+			ARMOR,
+			facing(
+				[
+					[0.022, 0.0],
+					[0.03, 0.118],
+					[0.075, 0.15],
+					[0.17, 0.138],
+					[0.196, 0.075],
+					[0.17, 0.005],
+					[0.088, -0.045],
+				],
+				side,
+			),
+			0.044,
+			0.009,
+		)
+		pectoral.position.z = 0.004
+		// Louvres cut into the outer half of the plate.
+		for (let i = 0; i < 3; i++)
+			box(
+				breast,
+				SLEEVE,
+				side * (0.13 - i * 0.008),
+				0.062 - i * 0.02,
+				0.026,
+				0.052,
 				0.008,
-			)
-			plate.rotation.set(0.1, side * 0.24, side * 0.07)
-			for (const y of [0.275, 0.41])
-				cylinder(
-					g,
-					BRIGHT,
-					side * 0.034,
-					y,
-					0.105,
-					0.0075,
-					0.013,
-					6,
-				).rotation.x = Math.PI / 2
-		}
-		// Bare chest plates taper to the waist and stop short of the ribs.
-		for (const side of [-1, 1]) {
-			const chest = box(
-				g,
-				STEEL,
-				side * 0.088,
-				0.392,
-				0.079,
-				0.088,
-				0.092,
-				0.03,
-				0.013,
-			)
-			chest.rotation.set(-0.12, side * 0.52, side * 0.1)
-			const trim = box(
-				g,
-				BRIGHT,
-				side * 0.082,
-				0.34,
-				0.09,
-				0.066,
-				0.016,
-				0.022,
 				0.006,
-			)
-			trim.rotation.set(0, side * 0.52, side * 0.2)
+			).rotation.z = side * 0.18
+		for (const [x, y] of [
+			[0.048, 0.112],
+			[0.168, 0.116],
+			[0.09, -0.022],
+		])
+			cylinder(breast, STEEL, side * x, y, 0.027, 0.0068, 0.008, 6).rotation.x =
+				Math.PI / 2
+		const lower = plate(
+			breast,
+			STEEL,
+			facing(
+				[
+					[0.03, -0.015],
+					[0.086, -0.06],
+					[0.15, -0.018],
+					[0.138, -0.075],
+					[0.082, -0.128],
+					[0.04, -0.09],
+				],
+				side,
+			),
+			0.026,
+			0.006,
+		)
+		lower.position.z = -0.012
+		breast.rotation.set(-0.1, side * 0.36, 0)
+		breast.position.set(0, 0.315, 0.158)
+		breast.updateMatrix()
+		for (const piece of [...breast.children] as T.Mesh[]) {
+			piece.applyMatrix4(breast.matrix)
+			g.add(piece)
 		}
-	},
-	1.24,
-	1.26,
-)
-const CROWN = part(
-	(g) => {
-		const crown = new T.Mesh(new T.SphereGeometry(1, 40, 28), STEEL)
-		crown.scale.set(0.077, 0.082, 0.101)
-		crown.position.set(0, 0.098, -0.012)
-		g.add(crown)
-	},
-	1.14,
-	1.08,
-)
+	}
+	// The keel between them carries the status light.
+	const keel = plate(
+		g,
+		STEEL,
+		mirrored([
+			[0.028, 0.14],
+			[0.036, 0.07],
+			[0.022, -0.05],
+			[0.008, -0.085],
+		]),
+		0.04,
+		0.008,
+	)
+	keel.position.set(0, 0.32, 0.168)
+	keel.rotation.x = -0.1
+	const slot = box(g, SLEEVE, 0, 0.385, 0.184, 0.024, 0.1, 0.014, 0.003)
+	slot.rotation.x = -0.1
+	for (let i = 0; i < 3; i++) {
+		const lamp = box(
+			g,
+			EMBER,
+			0,
+			0.356 + i * 0.029,
+			0.1945 - i * 0.0029,
+			0.013,
+			0.02,
+			0.005,
+		)
+		lamp.rotation.x = -0.1
+	}
+})
+const CROWN = part((g) => {
+	// A forged helmet: low brow, sloping crown and flared neck guard.
+	const shell = plate(
+		g,
+		ARMOR,
+		[
+			[0.106, 0.098],
+			[0.112, 0.116],
+			[0.076, 0.158],
+			[0.0, 0.19],
+			[-0.07, 0.182],
+			[-0.118, 0.13],
+			[-0.13, 0.05],
+			[-0.112, 0.022],
+			[-0.066, 0.05],
+			[-0.03, 0.098],
+			[0.03, 0.103],
+		],
+		0.164,
+		0.011,
+		(p) => {
+			p.z *= 1.03 - 3.4 * Math.max(0, p.y - 0.105) - 1.5 * Math.max(0, p.x)
+		},
+	)
+	shell.rotation.y = -Math.PI / 2
+	const crest = plate(
+		g,
+		HAZARD,
+		[
+			[0.1, 0.134],
+			[0.074, 0.164],
+			[0.0, 0.197],
+			[-0.072, 0.189],
+			[-0.1, 0.158],
+			[-0.066, 0.176],
+			[0.0, 0.182],
+			[0.07, 0.15],
+		],
+		0.02,
+		0.003,
+	)
+	crest.rotation.y = -Math.PI / 2
+	for (const side of [-1, 1]) {
+		// Cheek guards frame the slit and point down past the jaw.
+		const cheek = plate(
+			g,
+			ARMOR,
+			[
+				[0.07, 0.1],
+				[0.086, 0.062],
+				[0.078, 0.008],
+				[0.05, -0.02],
+				[0.03, 0.028],
+				[0.018, 0.1],
+			],
+			0.014,
+			0.005,
+		)
+		cheek.position.x = side * 0.068
+		cheek.rotation.y = -Math.PI / 2
+		cheek.rotateX(side * 0.1)
+		cheek.rotateY(side * 0.16)
+	}
+	box(g, GRAPHITE, 0.082, 0.128, -0.03, 0.014, 0.034, 0.05, 0.005)
+	cylinder(g, STEEL, 0.084, 0.18, -0.045, 0.0032, 0.09, 8)
+})
 const SHIN_MODEL = shin()
 const FOOT = foot()
 const RIBS = ribcage()
@@ -629,6 +1133,7 @@ const wrist = new T.Quaternion()
 export function makeSentinel() {
 	const root = new T.Group()
 	root.rotation.order = 'YXZ'
+	root.scale.setScalar(SENTINEL_SCALE)
 	const hips = PELVIS.clone()
 	hips.rotation.order = 'YXZ'
 	root.add(hips)
@@ -656,13 +1161,13 @@ export function makeSentinel() {
 	collar.position.set(0, 0.49, -0.018)
 	const skull = HEAD.clone()
 	skull.rotation.order = 'YXZ'
-	skull.position.set(0, 0.105, 0.004)
+	skull.position.set(0, 0.092, 0.02)
 	collar.add(skull)
 	const crown = CROWN.clone()
 	skull.add(crown)
 	torso.add(collar)
-	const eye = glow(skull, 0xff2307, 0.17, 0.03, 0.079, 0.114)
-	const flare = glow(skull, 0xff2700, 0.36, 0.03, 0.079, 0.118)
+	const eye = glow(skull, 0xff2307, 0.17, 0.03, 0.081, 0.13)
+	const flare = glow(skull, 0xff2700, 0.36, 0.03, 0.081, 0.134)
 	flare.scale.y = 0.014
 	const gun = RIFLE.clone()
 	gun.rotation.order = 'YXZ'
@@ -705,7 +1210,7 @@ export function makeSentinel() {
 			zone,
 			local: new T.Vector3(0, y, z),
 			center: new T.Vector3(),
-			radius,
+			radius: radius * SENTINEL_SCALE,
 			damage,
 		})
 	}
@@ -744,7 +1249,7 @@ export function makeSentinel() {
 	function update(sentinel: Sentinel, dt: number, time: number) {
 		const { state, timer, travel, rounds } = sentinel
 		const limp = limping(sentinel)
-		const cycle = travel / 1.48
+		const cycle = travel / (1.48 * SENTINEL_SCALE)
 		const pace = Math.min(1, Math.abs(sentinel.speed) / 1.5)
 		const phase = cycle * Math.PI * 2
 		const goal = {
@@ -863,14 +1368,14 @@ export function makeSentinel() {
 			level(sole, upper, lower, roll)
 		})
 
-		// Carry low while walking. Bring the stock to the shoulder to aim.
+		// Carry low while walking. Brace the gun against the ribs to aim.
 		const { raise } = pose
 		const rightGrip = arms[0].upper.visible && arms[0].fist.visible
 		pose.shoulder = T.MathUtils.damp(pose.shoulder, rightGrip ? -1 : 1, 12, dt)
 		gun.position.set(
-			pose.shoulder * T.MathUtils.lerp(0.03, 0.13, raise),
-			T.MathUtils.lerp(0.235, 0.415, raise),
-			T.MathUtils.lerp(0.25, 0.27, raise) - pose.kick * 0.035,
+			pose.shoulder * T.MathUtils.lerp(0.03, 0.1, raise),
+			T.MathUtils.lerp(0.18, 0.2, raise),
+			T.MathUtils.lerp(0.29, 0.25, raise) - pose.kick * 0.035,
 		)
 		gun.rotation.set(
 			T.MathUtils.lerp(0.5, pose.tilt - pose.lean, raise) - pose.kick * 0.035,
@@ -888,7 +1393,7 @@ export function makeSentinel() {
 			// The model faces +Z, so its right hand is on the negative X side.
 			const trigger = side < 0 || !rightGrip
 			if (trigger) grip.set(side * 0.022, -0.07, -0.085)
-			else grip.set(0.028, -0.03, 0.2)
+			else grip.set(0.028, -0.03, 0.17)
 			target.copy(grip).applyMatrix4(gun.matrix)
 			target.x += side * 0.035
 			target.y += trigger ? 0.03 : -0.045

@@ -10,7 +10,7 @@ import {
 	SLEEVE,
 } from './drone.ts'
 import { bearing, bend, piston, rod } from './linkage.ts'
-import { type Hound, limping, stretch } from './ground.ts'
+import { type Hound, HOUND_SCALE, limping, stretch } from './ground.ts'
 
 const UPPER = 0.27
 const LOWER = 0.29
@@ -228,6 +228,7 @@ const pole = new T.Vector3()
 export function makeHound() {
 	const root = new T.Group()
 	root.rotation.order = 'YXZ'
+	root.scale.setScalar(HOUND_SCALE)
 	const body = new T.Group()
 	body.rotation.order = 'YXZ'
 	const shell = SHELL.clone()
@@ -265,7 +266,7 @@ export function makeHound() {
 	function update(hound: Hound, dt: number, time: number) {
 		const { state, timer, travel } = hound
 		const pace = Math.min(1, hound.speed / 4.2)
-		const cycle = travel / 1.45
+		const cycle = travel / (1.45 * HOUND_SCALE)
 		const longer = stretch(hound.speed)
 		const bound = Math.sin(cycle * Math.PI * 2)
 

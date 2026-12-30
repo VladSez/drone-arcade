@@ -26,7 +26,15 @@ import {
 	heading,
 	openGround,
 } from '../src/arena.ts'
-import { drop, muzzle, strike, trace, type Robot } from '../src/ground.ts'
+import {
+	HOUND_SCALE,
+	SENTINEL_SCALE,
+	drop,
+	muzzle,
+	strike,
+	trace,
+	type Robot,
+} from '../src/ground.ts'
 import { BARREL, bend, widen } from '../src/lens.ts'
 import { playthrough } from './player.ts'
 
@@ -332,6 +340,10 @@ function place(run: Run, kind: Robot['kind'], x: number, z: number) {
 	robot.yaw = Math.atan2(run.player.x - x, run.player.z - z)
 	return robot
 }
+/** A point on a sentinel facing the player, in the model's own units. */
+function partOf(robot: Robot, x: number, y: number, z = 0) {
+	return new Vector3(x, y, z).multiplyScalar(SENTINEL_SCALE).add(robot.position)
+}
 function shootAt(run: Run, robot: Robot, height: number) {
 	const target = robot.position.clone().setY(height)
 	return fire(run, target.sub(run.player).normalize(), true)
@@ -409,7 +421,7 @@ test('a hound bites a still player, misses a sidestep and dies to one shell', ()
 
 	const shot = arena()
 	const target = place(shot, 'hound', 0, 3)
-	shootAt(shot, target, 0.55)
+	shootAt(shot, target, 0.55 * HOUND_SCALE)
 	assert.equal(shot.hounds.length, 0)
 	assert.equal(shot.kills, 1)
 	assert.equal(shot.downed.hound, 1)
@@ -502,7 +514,7 @@ test('a sentinel takes three body shots or one close headshot and drops shells',
 	const sentinel = place(body, 'sentinel', 0, 5)
 	for (let i = 0; i < 3; i++) {
 		assert.equal(body.kills, 0)
-		shootAt(body, sentinel, 1.3)
+		shootAt(body, sentinel, 1.3 * SENTINEL_SCALE)
 		body.cooldown = 0
 	}
 	assert.equal(body.kills, 1)
@@ -513,7 +525,7 @@ test('a sentinel takes three body shots or one close headshot and drops shells',
 	assert.equal(body.reserve, reserve + 4)
 
 	const head = arena()
-	shootAt(head, place(head, 'sentinel', 0, 6.5), 1.74)
+	shootAt(head, place(head, 'sentinel', 0, 6.5), 1.74 * SENTINEL_SCALE)
 	assert.equal(head.kills, 1)
 })
 
@@ -549,7 +561,7 @@ test('the laser warns first, a late sidestep dodges and a solid hit interrupts',
 	const stagger = arena()
 	const target = place(stagger, 'sentinel', 0, 5)
 	while (target.state !== 'aim') update(stagger, 0.01)
-	shootAt(stagger, target, 1.3)
+	shootAt(stagger, target, 1.3 * SENTINEL_SCALE)
 	assert.equal(target.state, 'stagger')
 })
 
@@ -561,7 +573,7 @@ test('a low crate blocks rifle rounds while the player can still see the head', 
 	sentinel.aim.copy(run.player).setY(1.28)
 	assert.ok(!openGround(muzzle(sentinel), run.player))
 	assert.equal(trace(run, sentinel).hit, false)
-	const impacts = shootAt(run, sentinel, 1.76)
+	const impacts = shootAt(run, sentinel, 1.76 * SENTINEL_SCALE)
 	assert.ok(impacts?.some((impact) => impact.robot === sentinel))
 })
 
@@ -631,7 +643,11 @@ test('a dive breaks a small box without crediting a kill', () => {
 test('a hound loses the struck leg, slows down and can still bite', () => {
 	const run = arena()
 	const hound = place(run, 'hound', 0, 5.2)
-	const aim = new Vector3(0.19, 0.21, 5.5).sub(run.player).normalize()
+	const aim = new Vector3(0.19, 0.21, 0.3)
+		.multiplyScalar(HOUND_SCALE)
+		.add(hound.position)
+		.sub(run.player)
+		.normalize()
 	fire(run, aim, true)
 	assert.deepEqual([...hound.broken], ['leftLeg'])
 	assert.ok(hound.health > 0)
@@ -645,12 +661,12 @@ test('a hound loses the struck leg, slows down and can still bite', () => {
 test('a sentinel with one arm fires a single round and losing both ends the fight', () => {
 	const run = arena()
 	const robot = place(run, 'sentinel', 0, 4)
-	fire(run, new Vector3(0.3, 1.43, 4).sub(run.player).normalize(), true)
+	fire(run, partOf(robot, 0.3, 1.43).sub(run.player).normalize(), true)
 	assert.deepEqual([...robot.broken], ['leftArm'])
 	advance(run, 3.55)
 	assert.equal(run.events.filter((event) => event.type === 'shot').length, 1)
 	assert.equal(run.health, 89)
-	fire(run, new Vector3(-0.3, 1.43, 4).sub(run.player).normalize(), true)
+	fire(run, partOf(robot, -0.3, 1.43).sub(run.player).normalize(), true)
 	assert.ok(robot.broken.has('rightArm'))
 	assert.equal(run.kills, 1)
 	assert.equal(run.drops.length, 1)
@@ -727,7 +743,7 @@ test('a machine crossing a locked beam intercepts the round', () => {
 test('shooting off a hand leaves its arm intact and disables that grip', () => {
 	const run = arena()
 	const robot = place(run, 'sentinel', 0, 6)
-	const direction = new Vector3(0.16, 1.18, 6.36).sub(run.player).normalize()
+	const direction = partOf(robot, 0.14, 1.01, 0.385).sub(run.player).normalize()
 	fire(run, direction, true)
 	assert.deepEqual([...robot.broken], ['leftHand'])
 	assert.notEqual(
@@ -737,10 +753,7 @@ test('shooting off a hand leaves its arm intact and disables that grip', () => {
 	assert.equal(
 		strike(
 			robot,
-			new Ray(
-				run.player,
-				new Vector3(0.3, 1.44, 6).sub(run.player).normalize(),
-			),
+			new Ray(run.player, partOf(robot, 0.3, 1.44).sub(run.player).normalize()),
 		).zone,
 		'leftArm',
 	)
@@ -755,7 +768,7 @@ test('a close leg blast or repeated hits on a stripped leg collapse the sentinel
 	]) {
 		const run = arena()
 		const robot = place(run, 'sentinel', 0, 9 - range)
-		const aim = new Vector3(0.15, 0.42, 9 - range).sub(run.player).normalize()
+		const aim = partOf(robot, 0.15, 0.42).sub(run.player).normalize()
 		for (let i = 0; i < shots; i++) {
 			assert.ok(robot.health > 0)
 			run.cooldown = 0

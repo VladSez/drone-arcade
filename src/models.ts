@@ -48,6 +48,49 @@ export function cylinder(
 }
 
 /** Batch stationary parts within a model while keeping moving parts separate. */
+type Outline = [number, number][]
+/** A cut and beveled plate, centred on its thickness. `warp` can taper it.
+ * The `edge` attribute marks the bevels, where paint wears through first.
+ */
+export function plate(
+	parent: T.Object3D,
+	material: T.Material,
+	outline: Outline,
+	depth: number,
+	bevel = 0.005,
+	warp?: (point: T.Vector3) => void,
+) {
+	const geometry = new T.ExtrudeGeometry(
+		new T.Shape(outline.map(([x, y]) => new T.Vector2(x, y))),
+		{
+			depth: depth - bevel * 2,
+			bevelThickness: bevel,
+			bevelSize: bevel,
+			bevelOffset: -bevel,
+			bevelSegments: 2,
+		},
+	)
+	geometry.translate(0, 0, bevel - depth / 2)
+	const { position, normal, uv } = geometry.attributes
+	const edge = new Float32Array(position.count)
+	const point = new T.Vector3()
+	for (let i = 0; i < position.count; i++) {
+		const facing = Math.abs(normal.getZ(i))
+		edge[i] = facing > 0.05 && facing < 0.97 ? 1 : 0
+		// The outline is in metres. Repeat the paint every 45 cm.
+		uv.setXY(i, uv.getX(i) * 2.2, uv.getY(i) * 2.2)
+		if (warp) {
+			warp(point.fromBufferAttribute(position, i))
+			position.setXYZ(i, point.x, point.y, point.z)
+		}
+	}
+	geometry.setAttribute('edge', new T.BufferAttribute(edge, 1))
+	if (warp) geometry.computeVertexNormals()
+	const mesh = new T.Mesh(geometry, material)
+	parent.add(mesh)
+	return mesh
+}
+
 export function combine(group: T.Group, weld = false) {
 	const parts = new Map<T.Material, T.BufferGeometry[]>()
 	for (const mesh of [...group.children]) {
@@ -63,6 +106,17 @@ export function combine(group: T.Group, weld = false) {
 		group.remove(mesh)
 	}
 	for (const [material, geometries] of parts) {
+		// Plain shapes can share a material with beveled plates.
+		if (geometries.some((geometry) => geometry.hasAttribute('edge')))
+			for (const geometry of geometries)
+				if (!geometry.hasAttribute('edge'))
+					geometry.setAttribute(
+						'edge',
+						new T.BufferAttribute(
+							new Float32Array(geometry.attributes.position.count),
+							1,
+						),
+					)
 		const merged = mergeGeometries(geometries)
 		// Sharing vertices takes longer to load, but moving parts draw faster.
 		const mesh = new T.Mesh(weld ? mergeVertices(merged) : merged, material)
