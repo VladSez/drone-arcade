@@ -2,7 +2,7 @@ import * as T from 'three'
 import { makeBlast } from './blast.ts'
 import { makeDepot } from './depot.ts'
 import { makeDischarge } from './discharge.ts'
-import { makeDrone } from './drone.ts'
+import { DRONE_CUTS, makeDrone } from './drone.ts'
 import { makeGore } from './gore.ts'
 import { type Robot, laser, robots, trace } from './ground.ts'
 import { makeHound } from './hound.ts'
@@ -422,7 +422,7 @@ export async function makeView(
 			wreck.body.visible = true
 			for (const fan of wreck.fans) fan.visible = true
 			poseDrone(wreck.body, drone, run.time)
-			debris.crash(drone, wreck.body, wreck.fans)
+			debris.crash(drone, wreck.body, wreck.fans, DRONE_CUTS)
 		}
 		drawRobots(run, dt)
 		const clatter = debris.update(dt)

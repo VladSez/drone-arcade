@@ -1,3 +1,4 @@
+import { prepare, type Cut } from './shatter.ts'
 import * as T from 'three'
 import { box, combine, cylinder, glow, line, ring } from './models.ts'
 import {
@@ -222,6 +223,13 @@ const SHIN = shin()
 const SKULL = skull()
 const JAW = jaw()
 const NECK = neck()
+/** The body tears behind the shoulders and ahead of the hips. */
+const CUT: Cut = {
+	sections: 3,
+	at: ({ z }) => (z > 0.12 ? 2 : z > -0.12 ? 1 : 0),
+}
+prepare(CHASSIS, CUT)
+prepare(SHELL, CUT)
 const target = new T.Vector3()
 const pole = new T.Vector3()
 
@@ -349,5 +357,5 @@ export function makeHound() {
 		leftRear: legs[2],
 		rightRear: legs[3],
 	}
-	return { root, update, armor, limbs }
+	return { root, update, armor, limbs, cut: CUT }
 }

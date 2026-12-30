@@ -3,6 +3,7 @@ import * as T from 'three'
 import { OBSTACLES, SHIPPING_BOXES } from './arena.ts'
 import type { Impact, Robot, Zone } from './ground.ts'
 import type { Drone } from './simulation.ts'
+import { shatter, type Cut } from './shatter.ts'
 
 export type Piece = {
 	body: C.Body
@@ -20,6 +21,8 @@ type Rig = {
 		Record<Zone, { upper: T.Group; lower?: T.Group; fist?: T.Group }>
 	>
 	gun?: T.Group
+	/** How the body breaks up. Without it, the wreck stays in one piece. */
+	cut?: Cut
 }
 
 const STEP = 1 / 120
@@ -40,13 +43,18 @@ function vector({ x, y, z }: T.Vector3) {
 /** Freeze the visible meshes in the joint's local frame, sharing the GPU assets.
  * Hidden parts have already separated and must never appear in a later wreck.
  */
-function snapshot(source: T.Group) {
+function snapshot(source: T.Group, cut?: Cut, section = 0) {
 	source.updateWorldMatrix(true, true)
 	const local = source.matrixWorld.clone().invert()
 	const model = new T.Group()
 	source.traverseVisible((child) => {
 		if (!(child instanceof T.Mesh)) return
+		const geometry = cut
+			? shatter(child.geometry, cut)[section]
+			: child.geometry
+		if (!geometry) return
 		const mesh = child.clone(false)
+		mesh.geometry = geometry
 		if (mesh.material instanceof T.MeshBasicMaterial) mesh.material = DARK
 		local
 			.clone()
@@ -171,12 +179,17 @@ export function makeDebris() {
 		mass: number,
 		velocity: T.Vector3,
 		impact?: Impact,
-		{ wood = false, chip = false } = {},
+		{
+			wood = false,
+			chip = false,
+			cut,
+			section,
+		}: { wood?: boolean; chip?: boolean; cut?: Cut; section?: number } = {},
 	) {
 		if (pieces.length >= MAX_PARTS)
 			remove(pieces.find((part) => part.chip) ?? pieces[0])
-		const { model, size } = snapshot(source)
-		source.visible = false
+		const { model, size } = snapshot(source, cut, section)
+		if (!cut) source.visible = false
 		const radius = size.length() / 2
 		const half = size.multiplyScalar(0.47).clampScalar(0.014, 1)
 		const body = new C.Body({
@@ -221,6 +234,31 @@ export function makeDebris() {
 		return body
 	}
 
+	/** Break an assembly into its sections, thrown outward from its middle. */
+	function breakUp(
+		source: T.Group,
+		mass: number,
+		velocity: T.Vector3,
+		impact: Impact | undefined,
+		cut: Cut,
+	) {
+		const middle = source.getWorldPosition(new T.Vector3())
+		const bodies = []
+		for (let section = 0; section < cut.sections; section++) {
+			const body = release(source, mass / cut.sections, velocity, impact, {
+				cut,
+				section,
+			})
+			const { x, y, z } = body.position
+			const away = new T.Vector3(x, y, z).sub(middle).normalize()
+			const push = vector(away.multiplyScalar(1.3))
+			body.velocity.vadd(push, body.velocity)
+			bodies.push(body)
+		}
+		source.visible = false
+		return bodies
+	}
+
 	// The collision boxes span empty spaces such as a fan duct. Use the actual
 	// triangles for shots, after cheaply rejecting pieces outside the ray.
 	const picker = new T.Raycaster()
@@ -260,7 +298,7 @@ export function makeDebris() {
 		const mesh = model.children.find((child) => child instanceof T.Mesh)
 		if (!mesh) return
 		remove(piece)
-		const size = Math.min(0.24, body.boundingRadius)
+		const size = Math.min(wood ? 0.24 : 0.12, body.boundingRadius)
 		const count = Math.min(7, 3 + Math.floor(size * 16))
 		for (let i = 0; i < count; i++) {
 			const fragment = new T.Group()
@@ -307,7 +345,12 @@ export function makeDebris() {
 		}
 	}
 
-	function crash(drone: Drone, hull: T.Group, fans: T.Group[]) {
+	function crash(
+		drone: Drone,
+		hull: T.Group,
+		fans: T.Group[],
+		cuts?: { hull: Cut; fan: Cut },
+	) {
 		for (const fan of fans) {
 			const away = fan
 				.getWorldPosition(new T.Vector3())
@@ -315,10 +358,15 @@ export function makeDebris() {
 				.normalize()
 			away.multiplyScalar(2.6).addScaledVector(drone.velocity, 0.78)
 			away.y += 1.4
-			const body = release(fan, 0.55, away, drone.impact)
-			body.angularVelocity.y += Math.sign(fan.position.z * fan.position.x) * 10
+			const bodies = cuts
+				? breakUp(fan, 0.55, away, drone.impact, cuts.fan)
+				: [release(fan, 0.55, away, drone.impact)]
+			for (const body of bodies)
+				body.angularVelocity.y +=
+					Math.sign(fan.position.z * fan.position.x) * 10
 		}
-		release(hull, 3.8, drone.velocity, drone.impact)
+		if (cuts) breakUp(hull, 3.8, drone.velocity, drone.impact, cuts.hull)
+		else release(hull, 3.8, drone.velocity, drone.impact)
 	}
 
 	function damage(robot: Robot, rig: Rig) {
@@ -408,6 +456,10 @@ export function makeDebris() {
 		}
 		if (robot.state !== 'dead') return
 		if (rig.gun) release(rig.gun, 3.5, velocity)
+		if (rig.cut) {
+			breakUp(rig.root, 14, velocity, impact, rig.cut)
+			return
+		}
 		const core = release(
 			rig.root,
 			robot.kind === 'hound' ? 14 : 39,

@@ -1,3 +1,4 @@
+import { prepare, type Cut } from './shatter.ts'
 import * as T from 'three'
 import { box, cylinder, combine, glow, line, ring } from './models.ts'
 import { bluedMetal, scanned } from './materials.ts'
@@ -335,6 +336,22 @@ const FAN_MODEL = rotor()
 const DUCT = new T.Group()
 fan(DUCT, 0, 0)
 combine(DUCT)
+
+/** The core and four arms come apart, and every fan snaps into quarters. */
+export const DRONE_CUTS: Record<'hull' | 'fan', Cut> = {
+	hull: {
+		sections: 5,
+		at: ({ x, z }) =>
+			Math.abs(x) < 0.27 ? 0 : 1 + Number(x > 0) + 2 * Number(z > 0),
+	},
+	fan: {
+		sections: 4,
+		at: ({ x, z }) => Number(x + z * 0.4 > 0) + 2 * Number(z - x * 0.4 > 0),
+	},
+}
+prepare(FRAME_MODEL, DRONE_CUTS.hull)
+prepare(DUCT, DRONE_CUTS.fan)
+prepare(FAN_MODEL, DRONE_CUTS.fan)
 
 /** Share geometry and textures across the swarm. Each rotor can spin independently. */
 export function makeDrone() {

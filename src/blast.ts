@@ -511,7 +511,7 @@ export function makeBlast(scene: T.Scene, sunPosition: T.Vector3) {
 				rotation: new T.Quaternion().random(),
 				axis: new T.Vector3().randomDirection(),
 				spin: between(7, 25),
-				size: between(0.6, 1.35),
+				size: between(0.3, 0.7),
 				age: 0,
 				hot: i % 3 === 0 ? between(0.5, 1.1) : 0,
 				resting: false,

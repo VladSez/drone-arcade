@@ -177,6 +177,42 @@ test('wreckage resting on a shipping box falls when the box breaks', () => {
 	assert.ok(part.position.y < box.min.y + 0.2)
 })
 
+test('a wreck breaks into sections that fly apart and keep the whole surface', () => {
+	const { debris } = startRun('Normal')
+	const hull = new Group()
+	const beam = new BoxGeometry(1, 0.1, 0.1)
+	hull.add(new Mesh(beam))
+	hull.position.set(0, 2, 0)
+	const cut = { sections: 2, at: ({ x }: Vector3) => Number(x > 0) }
+	debris.crash(wreckage(hull.position.clone()), hull, [], {
+		hull: cut,
+		fan: cut,
+	})
+	const parts = debris.root.children.map(({ children }) => {
+		const { geometry } = children[0] as Mesh
+		geometry.computeBoundingBox()
+		return geometry
+	})
+	assert.equal(parts.length, 2)
+	for (const { boundingBox } of parts)
+		assert.ok(boundingBox && boundingBox.max.x - boundingBox.min.x < 0.7)
+	// Halving a long beam's faces must not open a gap or add surface.
+	const surface = parts.reduce((sum, { attributes: { position } }) => {
+		for (let i = 0; i < position.count; i += 3) {
+			const [a, b, c] = [0, 1, 2].map((n) =>
+				new Vector3().fromBufferAttribute(position, i + n),
+			)
+			sum += b.sub(a).cross(c.sub(a)).length() / 2
+		}
+		return sum
+	}, 0)
+	assert.ok(Math.abs(surface - 0.42) < 1e-6)
+	assert.equal(hull.visible, false)
+	debris.update(0.1)
+	const [left, right] = debris.root.children
+	assert.ok(right.position.x - left.position.x > 0.6)
+})
+
 test('a dive ignores light debris and stops at a heavy hull', () => {
 	for (const heavy of [false, true]) {
 		const run = startRun('Normal')
