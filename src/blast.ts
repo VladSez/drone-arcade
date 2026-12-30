@@ -1,6 +1,5 @@
 import * as T from 'three'
 import { ENAMEL, GRAPHITE, ORANGE, SLEEVE } from './drone.ts'
-import { COVER } from './arena.ts'
 
 const MAX_PUFFS = 220
 const MAX_STREAKS = 700
@@ -294,28 +293,25 @@ function stainMap() {
 	return new T.CanvasTexture(canvas)
 }
 
-const COVER_BOXES = COVER.map(([x, z, w, h, d]) => ({
-	left: x - w / 2,
-	right: x + w / 2,
-	back: z - d / 2,
-	front: z + d / 2,
-	top: h,
-}))
-
 /** Settle on crates and rebound from their sides and the depot walls. */
-function collide(position: T.Vector3, velocity: T.Vector3, dt: number) {
+function collide(
+	position: T.Vector3,
+	velocity: T.Vector3,
+	dt: number,
+	obstacles: T.Box3[],
+) {
 	let ground = FLOOR
-	for (const box of COVER_BOXES) {
+	for (const box of obstacles) {
 		if (
-			position.x < box.left ||
-			position.x > box.right ||
-			position.z < box.back ||
-			position.z > box.front ||
-			position.y > box.top
+			position.x < box.min.x ||
+			position.x > box.max.x ||
+			position.z < box.min.z ||
+			position.z > box.max.z ||
+			position.y > box.max.y
 		)
 			continue
-		if (position.y - velocity.y * dt >= box.top - 0.01) {
-			ground = box.top + FLOOR
+		if (position.y - velocity.y * dt >= box.max.y - 0.01) {
+			ground = box.max.y + FLOOR
 			continue
 		}
 		position.addScaledVector(velocity, -dt)
@@ -637,7 +633,7 @@ export function makeBlast(scene: T.Scene, sunPosition: T.Vector3) {
 		}
 	}
 
-	function update(dt: number, camera: T.Camera) {
+	function update(dt: number, camera: T.Camera, obstacles: T.Box3[]) {
 		glare *= Math.exp(-dt * 8.5)
 		flash.intensity = glare < 0.004 ? 0 : 150 * glare * between(0.86, 1.08)
 
@@ -645,6 +641,10 @@ export function makeBlast(scene: T.Scene, sunPosition: T.Vector3) {
 			const shard = shards[i]
 			shard.age += dt
 			const model = models[shard.kind]
+			if (shard.resting && shard.position.y > FLOOR) {
+				const foot = scratch.copy(shard.position).setY(0)
+				shard.resting = obstacles.some((box) => box.containsPoint(foot))
+			}
 			if (!shard.resting) {
 				shard.velocity.y -= 9.81 * dt
 				shard.velocity.multiplyScalar(Math.exp(-dt * 0.35))
@@ -652,7 +652,7 @@ export function makeBlast(scene: T.Scene, sunPosition: T.Vector3) {
 				shard.rotation.premultiply(
 					new T.Quaternion().setFromAxisAngle(shard.axis, shard.spin * dt),
 				)
-				if (collide(shard.position, shard.velocity, dt)) {
+				if (collide(shard.position, shard.velocity, dt, obstacles)) {
 					shard.velocity.y *= -0.34
 					shard.velocity.x *= 0.62
 					shard.velocity.z *= 0.62
@@ -708,7 +708,7 @@ export function makeBlast(scene: T.Scene, sunPosition: T.Vector3) {
 			streak.velocity.y -= 9.81 * dt
 			streak.velocity.multiplyScalar(Math.exp(-dt * (streak.wet ? 0.5 : 1.7)))
 			streak.position.addScaledVector(streak.velocity, dt)
-			if (collide(streak.position, streak.velocity, dt)) {
+			if (collide(streak.position, streak.velocity, dt, obstacles)) {
 				if (streak.wet) {
 					if (streak.width > 0.0034)
 						stain(streak.position, between(9, 24) * streak.width)

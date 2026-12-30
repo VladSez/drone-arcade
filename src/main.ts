@@ -690,7 +690,7 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 			threat.style.transform =
 				'translate(-50%,-50%) rotate(' + Math.atan2(local.x, -local.z) + 'rad)'
 		}
-		hear(camera.position, camera.getWorldDirection(direction))
+		hear(camera.position, camera.getWorldDirection(direction), run.obstacles)
 		rotors(run.drones, run.time)
 		surroundings(run.health > 0, lowHealth(run))
 		markers.forEach(({ label, point: fixed }, i) => {

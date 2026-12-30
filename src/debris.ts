@@ -1,6 +1,6 @@
 import * as C from 'cannon-es'
 import * as T from 'three'
-import { OBSTACLES, SHIPPING_BOXES } from './arena.ts'
+import { FIXED_OBSTACLES, SECTIONS, SHIPPING_BOXES } from './arena.ts'
 import type { Impact, Robot, Zone } from './ground.ts'
 import { shatter, type Cut } from './shatter.ts'
 
@@ -136,8 +136,10 @@ export function makeDebris() {
 		for (const side of [-1, 1])
 			solid(track + side * 0.79, 0.043, 0, 0.104, 0.086, 36)
 	}
-	for (const bounds of OBSTACLES) obstacle(bounds)
-	const boxes = new Map(SHIPPING_BOXES.map((box) => [box, obstacle(box)]))
+	for (const bounds of FIXED_OBSTACLES) obstacle(bounds)
+	const boxes = new Map(
+		[...SECTIONS, ...SHIPPING_BOXES].map((box) => [box, obstacle(box)]),
+	)
 
 	function disconnect(piece: Piece, hitPoint?: C.Vec3) {
 		let connected = false
@@ -329,6 +331,7 @@ export function makeDebris() {
 	function smash(box: T.Box3, crate: T.Group, impact: Impact) {
 		const collider = boxes.get(box)
 		if (collider) removeSupport(collider)
+		const large = SECTIONS.includes(box)
 		for (const board of crate.children) {
 			if (!(board instanceof T.Group)) continue
 			const away = board.getWorldPosition(new T.Vector3()).sub(impact.point)
@@ -339,7 +342,9 @@ export function makeDebris() {
 				.addScaledVector(impact.direction, strength)
 			away.x += T.MathUtils.randFloatSpread(1.2)
 			away.y += 0.9 + Math.random()
-			const body = release(board, 0.65, away, undefined, { wood: true })
+			const body = release(board, large ? 2.4 : 0.65, away, undefined, {
+				wood: true,
+			})
 			body.angularVelocity.set(away.z * 3, Math.random() * 5 - 2.5, -away.x * 3)
 		}
 	}

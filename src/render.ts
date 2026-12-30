@@ -400,19 +400,19 @@ export async function makeView(
 				drone.attackIn < 1 ? 1.75 + 0.47 * Math.sin(run.time * 33) : 0.71,
 			)
 		})
-		for (const [bounds, crate] of depot.shipping) {
-			crate.visible = run.boxes.has(bounds)
+		for (const [bounds, { intact, boards }] of depot.breakables) {
+			intact.visible = run.boxes.has(bounds)
 			const impact = run.smashed.get(bounds)
 			if (!impact) continue
-			const boards = depot.boards.clone()
-			boards.position.copy(crate.position)
-			debris.smash(bounds, boards, impact)
+			const loose = boards.clone()
+			loose.position.copy(intact.position)
+			debris.smash(bounds, loose, impact)
 			blast.dust(impact.point, 15, 0.65)
 		}
 		run.smashed.clear()
 		drawRobots(run, dt)
 		const clatter = debris.update(dt)
-		blast.update(dt, camera)
+		blast.update(dt, camera, run.obstacles)
 		const shot = 0.78 - run.cooldown
 		const kick = Math.exp(-shot * 15) * run.cooldown
 		gun.position.set(
