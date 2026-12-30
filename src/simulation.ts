@@ -1,6 +1,13 @@
 import { type Box3, MathUtils, Ray, Vector3 } from 'three'
 import { makeDebris, type Piece } from './debris.ts'
-import { OBSTACLES, SWITCHES, SHIPPING_BOXES, coverHit } from './arena.ts'
+import {
+	FLOOR_SOLIDS,
+	SWITCHES,
+	SECTION_STRENGTH,
+	coverHit,
+	damageBox,
+	intactBoxes,
+} from './arena.ts'
 import {
 	advanceRobots,
 	damageRobot,
@@ -92,7 +99,8 @@ export function startRun(difficulty: Difficulty) {
 		// Render the severed parts once, from the last animated pose.
 		debris: makeDebris(),
 		wrecks: [] as Robot[],
-		boxes: new Set(SHIPPING_BOXES),
+		obstacles: FLOOR_SOLIDS,
+		boxes: intactBoxes(),
 		smashed: new Map<Box3, Impact>(),
 		events: [] as RobotEvent[],
 		drops: [] as { position: Vector3; shells: number }[],
@@ -150,7 +158,7 @@ export function movePlayer(run: Run, delta: Vector3) {
 		const previous = run.player[axis]
 		const limit = axis === 'x' ? 11.45 : 17.45
 		run.player[axis] = MathUtils.clamp(previous + delta[axis], -limit, limit)
-		for (const box of OBSTACLES) {
+		for (const box of run.obstacles) {
 			if (
 				box.distanceToPoint(new Vector3(run.player.x, 1, run.player.z)) < 0.37
 			)
@@ -279,7 +287,7 @@ export function fire(run: Run, direction: Vector3, aiming: boolean) {
 	>()
 	const downed = new Set<Drone>()
 	const debrisHits = new Map<Piece, Impact & { pellets: number }>()
-	const smashed = new Map<Box3, Impact>()
+	const boxHits = new Map<Box3, Impact & { damage: number }>()
 	const right = new Vector3(-direction.z, 0, direction.x).normalize()
 	const up = right.clone().cross(direction)
 	for (let i = 0; i < 16; i++) {
@@ -328,16 +336,22 @@ export function fire(run: Run, direction: Vector3, aiming: boolean) {
 			wounds.set(robot, wound)
 		}
 		if (hit) downed.add(hit)
-		if (box && !smashed.has(box))
-			smashed.set(box, { point: position, direction: aim })
+		if (box) {
+			const impact = boxHits.get(box) ?? {
+				point: position,
+				direction: aim,
+				damage: 0,
+			}
+			// Give the centre pellet the deciding vote on an even split at the seam.
+			impact.damage += i === 0 ? 2 : 1
+			boxHits.set(box, impact)
+		}
 		impacts.push({ position, hit: Boolean(hit), robot, box, piece })
 	}
 	for (const [piece, impact] of debrisHits)
 		run.debris.strikePiece(piece, impact, impact.pellets)
-	for (const [box, impact] of smashed) {
-		run.boxes.delete(box)
-		run.smashed.set(box, impact)
-	}
+	for (const [box, impact] of boxHits)
+		damageBox(run, box, impact, impact.damage)
 	for (const drone of downed) {
 		run.kills++
 		run.downed.drone++
@@ -424,13 +438,13 @@ function advanceDrone(run: Run, drone: Drone, dt: number) {
 				{ point: position, direction: ray.direction },
 				6,
 			)
-		if (box) {
-			run.boxes.delete(box)
-			run.smashed.set(box, {
-				point: position.clone(),
-				direction: ray.direction,
-			})
-		}
+		if (box)
+			damageBox(
+				run,
+				box,
+				{ point: position.clone(), direction: ray.direction },
+				SECTION_STRENGTH,
+			)
 		return false
 	}
 	position.addScaledVector(drone.dive, dt)

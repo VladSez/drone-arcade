@@ -68,7 +68,10 @@ export function playthrough(difficulty: Difficulty, skill: Skill) {
 			const offset = point.clone().sub(run.player)
 			const distance = offset.length()
 			const open =
-				distanceToCover(new Ray(run.player, offset.normalize())) > distance
+				distanceToCover(
+					new Ray(run.player, offset.normalize()),
+					run.obstacles,
+				) > distance
 			if (!open || distance > reach || !danger) {
 				if (!open || distance > 22) seen.delete(enemy)
 				return false
@@ -91,7 +94,7 @@ export function playthrough(difficulty: Difficulty, skill: Skill) {
 		const box = run.drops[0]
 		const destination =
 			box && run.shells + run.reserve < 9 ? box.position : goal
-		heading(run.player, destination, direction)
+		heading(run.player, destination, direction, run.obstacles)
 		const holding = goal !== goals[2] && range < 1.2 && destination === goal
 		const arrived = goal === goals[2] && range < 0.5
 		let speed =

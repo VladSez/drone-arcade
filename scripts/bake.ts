@@ -1,6 +1,6 @@
 import { writeFileSync } from 'node:fs'
 import { Ray, Vector3 } from 'three'
-import { distanceToCover } from '../src/arena.ts'
+import { distanceToCover, FIXED_OBSTACLES } from '../src/arena.ts'
 
 // Integrate one diffuse bounce from sunlit floor patches onto the four walls.
 // Distances are in metres. The room orientation matches the wall UVs in depot.ts.
@@ -10,7 +10,7 @@ const step = 0.32
 for (let x = -12 + step / 2; x < 12; x += step) {
 	for (let z = -18 + step / 2; z < 18; z += step) {
 		const ray = new Ray(new Vector3(x, 0.001, z), sun)
-		const end = ray.at(distanceToCover(ray), new Vector3())
+		const end = ray.at(distanceToCover(ray, FIXED_OBSTACLES), new Vector3())
 		const throughRoof =
 			end.y > 9.99 && Math.abs(end.x - Math.round(end.x / 8) * 8) < 2
 		const throughWindow = end.x > 11.99 && end.y > 4 && end.y < 9
@@ -54,7 +54,7 @@ console.log(
 )
 
 // Cosine-weighted hemisphere rays pick up both skylight and diffuse wall
-// return. Use the same cover bounds as the game so crate bases stay grounded.
+// return. Only bake permanent cover. Each breakable section casts a live shadow.
 const samples = 384
 const directions = Array.from({ length: samples }, (_, i) => {
 	const r = Math.sqrt((i + 0.5) / samples)
@@ -77,7 +77,7 @@ for (let row = 0; row < 216; row++) {
 		let reflected = 0
 		for (const direction of directions) {
 			const ray = new Ray(origin, direction)
-			ray.at(distanceToCover(ray), end)
+			ray.at(distanceToCover(ray, FIXED_OBSTACLES), end)
 			if (end.y > 9.99) {
 				if (Math.abs(end.x - Math.round(end.x / 8) * 8) < 2) sky++
 				continue

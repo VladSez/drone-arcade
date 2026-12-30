@@ -1,5 +1,12 @@
 import { MathUtils, Ray, Sphere, Vector3 } from 'three'
-import { LANDINGS, coverHit, heading, openGround, slide } from './arena.ts'
+import {
+	LANDINGS,
+	coverHit,
+	damageBox,
+	heading,
+	openGround,
+	slide,
+} from './arena.ts'
 import type { Drone, Run } from './simulation.ts'
 
 const DROP_HEIGHT = 7.4
@@ -192,7 +199,12 @@ function walk(
 	const before = robot.position.clone()
 	if (limping(robot)) speed *= 0.54
 	robot.speed = MathUtils.damp(robot.speed, speed, 7, dt)
-	slide(robot.position, x * robot.speed * dt, z * robot.speed * dt)
+	slide(
+		run.obstacles,
+		robot.position,
+		x * robot.speed * dt,
+		z * robot.speed * dt,
+	)
 	const scale = robot.kind === 'hound' ? HOUND_SCALE : SENTINEL_SCALE
 	const space = 0.9 * scale
 	for (const other of robots(run)) {
@@ -203,6 +215,7 @@ function walk(
 			.length()
 		if (gap < space && gap > 0.001)
 			slide(
+				run.obstacles,
 				robot.position,
 				(offset.x / gap) * (space - gap) * 4 * dt,
 				(offset.z / gap) * (space - gap) * 4 * dt,
@@ -243,6 +256,7 @@ function advanceHound(run: Run, hound: Hound, dt: number) {
 	if (hound.state === 'recover') {
 		hound.speed = MathUtils.damp(hound.speed, 0, 6, dt)
 		slide(
+			run.obstacles,
 			hound.position,
 			Math.sin(hound.yaw) * hound.speed * dt,
 			Math.cos(hound.yaw) * hound.speed * dt,
@@ -251,9 +265,9 @@ function advanceHound(run: Run, hound: Hound, dt: number) {
 		return
 	}
 	if (hound.state === 'chase') {
-		const open = openGround(hound.position, run.player)
+		const open = openGround(hound.position, run.player, run.obstacles)
 		if (open) step.copy(towards).normalize()
-		else heading(hound.position, run.player, step)
+		else heading(hound.position, run.player, step, run.obstacles)
 		if (open && distance > 4) {
 			// Approach on a curve so a pair cannot be hit with one lazy shot.
 			const drift = hound.flank * Math.min(0.75, (distance - 4) * 0.11)
@@ -262,7 +276,10 @@ function advanceHound(run: Run, hound: Hound, dt: number) {
 				.normalize()
 			// Look a metre ahead so flanking cannot send us back behind a corner.
 			const ahead = hound.position.clone().add(flank)
-			if (openGround(hound.position, ahead) && openGround(ahead, run.player))
+			if (
+				openGround(hound.position, ahead, run.obstacles) &&
+				openGround(ahead, run.player, run.obstacles)
+			)
 				step.copy(flank)
 		}
 		turn(hound, step, dt * 9)
@@ -307,7 +324,7 @@ function advanceHound(run: Run, hound: Hound, dt: number) {
 		return
 	}
 	const t = Math.min(1, hound.timer / LEAP_TIME)
-	slide(hound.position, hound.leap.x * dt, hound.leap.z * dt)
+	slide(run.obstacles, hound.position, hound.leap.x * dt, hound.leap.z * dt)
 	hound.position.y = 4 * 0.62 * t * (1 - t)
 	if (!hound.bitten && distance < BITE_REACH && run.lift < BITE_HEIGHT) {
 		hound.bitten = true
@@ -473,7 +490,7 @@ function advanceSentinel(run: Run, sentinel: Sentinel, dt: number) {
 		return
 	}
 	if (state === 'walk') {
-		heading(sentinel.position, run.player, step)
+		heading(sentinel.position, run.player, step, run.obstacles)
 		const clear = roomToFire(run, sentinel, towards)
 		// Hold a useful firing distance, and give ground when crowded, unless
 		// backing away would put a crate in front of the rifle.
@@ -523,10 +540,7 @@ function advanceSentinel(run: Run, sentinel: Sentinel, dt: number) {
 			oneHanded ? 0 : (sentinel.rounds - 1) * 0.012,
 		)
 		if (piece) run.debris.strikePiece(piece, { point: end, direction }, 1)
-		if (box) {
-			run.boxes.delete(box)
-			run.smashed.set(box, { point: end, direction })
-		}
+		if (box) damageBox(run, box, { point: end, direction }, 3)
 		sentinel.rounds++
 		if (hit) hurt(run, round, 'sentinel')
 		emit(run, { type: 'shot', robot: sentinel, from, end, hit })
@@ -693,7 +707,12 @@ export function damageRobot(
 	if (robot.kind === 'sentinel') {
 		// Keep the pickup clear of the falling machine.
 		const position = robot.position.clone().setY(0)
-		slide(position, Math.cos(robot.yaw) * 0.75, -Math.sin(robot.yaw) * 0.75)
+		slide(
+			run.obstacles,
+			position,
+			Math.cos(robot.yaw) * 0.75,
+			-Math.sin(robot.yaw) * 0.75,
+		)
 		run.drops.push({ position, shells: 4 })
 	}
 	emit(run, { type: 'down', robot })

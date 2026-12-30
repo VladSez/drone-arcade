@@ -5,7 +5,13 @@ import { dirtyGlass } from './glass.ts'
 import { Reflector } from 'three/addons/objects/Reflector.js'
 import { box, combine, cylinder, line } from './models.ts'
 import { makeAmmoCase, makeMedkit, makeStation } from './equipment.ts'
-import { BOX_SIZE, COVER, LID_HEIGHT, SHIPPING_BOXES } from './arena.ts'
+import {
+	BOX_SIZE,
+	WAGONS,
+	LID_HEIGHT,
+	SECTIONS,
+	SHIPPING_BOXES,
+} from './arena.ts'
 import { CACHE, MEDKITS, SWITCHES } from './simulation.ts'
 
 function sign(
@@ -77,29 +83,33 @@ function splitSlat(width: number, side: number, split: number) {
 	return geometry
 }
 
+function plank(
+	boards: T.Group,
+	wood: T.Material,
+	x: number,
+	y: number,
+	z: number,
+	width: number,
+	height: number,
+	depth: number,
+	bevel = 0,
+) {
+	const part = new T.Group()
+	part.position.set(x, y, z)
+	box(part, wood, 0, 0, 0, width, height, depth, bevel)
+	boards.add(part)
+	return part
+}
+
 /** The label and nails stay on their boards when the box breaks. */
 function shippingBox(wood: T.Material, steel: T.Material, paint: T.Material) {
 	const boards = new T.Group()
 	const { x: w, y: h, z: d } = BOX_SIZE
-	function board(
-		x: number,
-		y: number,
-		z: number,
-		width: number,
-		height: number,
-		depth: number,
-	) {
-		const part = new T.Group()
-		part.position.set(x, y, z)
-		box(part, wood, 0, 0, 0, width, height, depth, 0.004)
-		boards.add(part)
-		return part
-	}
 	for (const side of [-1, 1]) {
 		for (let i = -1; i <= 1; i++) {
 			const z = side * (d / 2 - 0.058)
 			if (i === 0) {
-				const slat = board(0, 0, z, w, 0.176, 0.038)
+				const slat = plank(boards, wood, 0, 0, z, w, 0.176, 0.038, 0.004)
 				sign(
 					slat,
 					'↑↑  /  08',
@@ -119,17 +129,30 @@ function shippingBox(wood: T.Material, steel: T.Material, paint: T.Material) {
 					boards.add(half)
 				}
 			}
-			board((w / 2 - 0.02) * side, i * 0.18, 0, 0.04, 0.176, d - 0.156)
+			plank(
+				boards,
+				wood,
+				(w / 2 - 0.02) * side,
+				i * 0.18,
+				0,
+				0.04,
+				0.176,
+				d - 0.156,
+				0.004,
+			)
 		}
-		board(0, (h / 2 - 0.02) * side, 0, w, 0.04, d - 0.076)
+		plank(boards, wood, 0, (h / 2 - 0.02) * side, 0, w, 0.04, d - 0.076, 0.004)
 		for (const edge of [-1, 1]) {
-			const batten = board(
+			const batten = plank(
+				boards,
+				wood,
 				edge * (w / 2 - 0.09),
 				0,
 				side * (d / 2 - 0.019),
 				0.079,
 				h,
 				0.038,
+				0.004,
 			)
 			box(batten, paint, 0, 0.125, side * 0.02, 0.078, 0.06, 0.003)
 			for (const y of [-0.245, 0, 0.245])
@@ -137,13 +160,123 @@ function shippingBox(wood: T.Material, steel: T.Material, paint: T.Material) {
 					Math.PI / 2
 		}
 	}
-	// Batch intact boxes by material, keeping one shared set of loose planks.
+	return batchBoards(boards)
+}
+
+/** The boards on each side of the centre seam support their own half of the lid. */
+function crateSection(
+	bounds: T.Box3,
+	side: number,
+	wood: T.Material,
+	steel: T.Material,
+	paint: T.Material,
+) {
+	const boards = new T.Group()
+	const size = bounds.getSize(new T.Vector3())
+	const w = size.x - 0.012
+	const h = size.y - LID_HEIGHT
+	const d = size.z
+	for (const face of [-1, 1]) {
+		const z = face * (d / 2 - 0.04)
+		for (let i = 0; i < 4; i++) {
+			const y = (h * (i + 0.5)) / 4
+			const panel = plank(boards, wood, 0, y, z, w, h / 4 - 0.006, 0.08)
+			if (i === 0 || i === 3) {
+				box(
+					panel,
+					steel,
+					0,
+					(i === 0 ? 1 : -1) * (0.09 - h / 8),
+					face * 0.045,
+					w,
+					0.12,
+					0.06,
+				)
+			}
+			if (i === 2) box(panel, paint, 0, h * 0.035, face * 0.045, w, 0.11, 0.045)
+			if (face === 1 && i === 1)
+				sign(
+					panel,
+					'↑↑  /  ' + String(Math.abs(bounds.min.z + d / 2)).padStart(2, '0'),
+					0.44,
+					0.16,
+					side * w * 0.13,
+					-0.035,
+					0.045,
+					0,
+					'#38352c',
+				)
+		}
+		const brace = plank(
+			boards,
+			wood,
+			0,
+			h * 0.54,
+			face * (d / 2 + 0.075),
+			w * 0.96,
+			0.135,
+			0.055,
+		)
+		brace.rotation.z = side * face * 0.62
+		for (const end of [-1, 1]) {
+			cylinder(
+				brace,
+				steel,
+				end * w * 0.38,
+				0,
+				face * 0.03,
+				0.027,
+				0.012,
+				6,
+			).rotation.x = Math.PI / 2
+		}
+		for (let i = 0; i < 3; i++) {
+			const wall = plank(
+				boards,
+				wood,
+				face * (w / 2 - 0.04),
+				(h * (i + 0.5)) / 3,
+				0,
+				0.08,
+				h / 3 - 0.006,
+				d - 0.16,
+			)
+			for (const end of [-1, 1])
+				box(
+					wall,
+					steel,
+					face * 0.013,
+					0,
+					end * (d / 2 - 0.04),
+					0.08,
+					h / 3,
+					0.14,
+				)
+		}
+	}
+	for (let i = 0; i < 4; i++)
+		plank(
+			boards,
+			wood,
+			0,
+			h + LID_HEIGHT - 0.028,
+			(i - 1.5) * 0.49,
+			w,
+			0.056,
+			0.465,
+		)
+	return batchBoards(boards)
+}
+
+// Batch intact boxes by material, keeping the individual planks for physics.
+function batchBoards(boards: T.Group) {
 	const intact = new T.Group()
 	for (const part of boards.children) {
+		part.updateMatrix()
 		for (const mesh of part.children) {
 			mesh.castShadow = mesh.receiveShadow = true
 			const copy = mesh.clone()
-			copy.position.add(part.position)
+			copy.applyMatrix4(part.matrix)
 			intact.add(copy)
 		}
 	}
@@ -481,8 +614,7 @@ export async function makeDepot(
 		box(architecture, yellow, i === 0 ? 4 : -5, 5.03, z, 0.55, 0.31, 0.36)
 		sign(architecture, '07     /     12 t', 1.64, 0.52, 0, 7.44, z + 0.38)
 	}
-	for (const [x, z, w, h, d] of COVER) {
-		const wagon = d > 5
+	function contactShadow(x: number, z: number, w: number, d: number) {
 		const base = new T.Mesh(
 			new T.PlaneGeometry(w + 0.95, d + 0.95),
 			new T.ShaderMaterial({
@@ -498,60 +630,27 @@ export async function makeDepot(
 		base.position.set(x, 0.019, z)
 		base.rotation.x = -Math.PI / 2
 		base.renderOrder = 1
-		scene.add(base)
-		if (!wagon) {
-			for (const face of [-1, 1]) {
-				for (const side of [-1, 1]) {
-					const brace = box(
-						architecture,
-						wood,
-						x + side * w * 0.22,
-						h * 0.51,
-						z + face * (d * 0.5 + 0.075),
-						w * 0.5,
-						0.135,
-						0.055,
-						0.012,
-					)
-					brace.rotation.z = side * face * 0.62
-					for (const height of [0.13, h - 0.13]) {
-						cylinder(
-							architecture,
-							steel,
-							x + side * (w * 0.5 - 0.09),
-							height,
-							z + face * (d * 0.5 + 0.066),
-							0.037,
-							0.026,
-							6,
-						).rotation.x = Math.PI / 2
-					}
-				}
-			}
-			sign(
-				architecture,
-				'↑↑   /   ' + String(Math.abs(z)).padStart(2, '0'),
-				0.56,
-				0.23,
-				x,
-				h * 0.45,
-				z + d / 2 + 0.108,
+		return base
+	}
+
+	const breakables = new Map<T.Box3, { intact: T.Group; boards: T.Group }>()
+	SECTIONS.forEach((bounds, index) => {
+		const section = crateSection(bounds, index % 2 ? 1 : -1, wood, steel, paint)
+		bounds.getCenter(section.intact.position).setY(0)
+		section.intact.add(
+			contactShadow(
 				0,
-				'#38352c',
-			)
-			for (let j = 0; j < 4; j++)
-				box(
-					architecture,
-					wood,
-					x,
-					h + LID_HEIGHT - 0.028,
-					z + (j - 1.5) * 0.49,
-					w,
-					0.056,
-					0.465,
-				)
-		}
-		box(architecture, wagon ? rust : wood, x, h / 2, z, w, h, d)
+				0,
+				bounds.max.x - bounds.min.x,
+				bounds.max.z - bounds.min.z,
+			),
+		)
+		scene.add(section.intact)
+		breakables.set(bounds, section)
+	})
+	for (const [x, z, w, h, d] of WAGONS) {
+		scene.add(contactShadow(x, z, w, d))
+		box(architecture, rust, x, h / 2, z, w, h, d)
 		for (const s of [-1, 1]) {
 			for (const t of [-1, 1]) {
 				box(
@@ -585,31 +684,17 @@ export async function makeDepot(
 					d,
 				)
 			}
-			if (wagon)
-				for (let j = 0; j < d; j += 0.34)
-					box(
-						architecture,
-						steel,
-						x + (s * w) / 2,
-						h / 2,
-						z - d / 2 + j,
-						0.088,
-						h,
-						0.07,
-					)
-			else {
+			for (let j = 0; j < d; j += 0.34)
 				box(
 					architecture,
 					steel,
-					x + s * w * 0.27,
+					x + (s * w) / 2,
 					h / 2,
-					z,
-					0.082,
-					h + 0.05,
-					d + 0.06,
+					z - d / 2 + j,
+					0.088,
+					h,
+					0.07,
 				)
-				box(architecture, paint, x, h * 0.66, z + (s * d) / 2, w, 0.11, 0.045)
-			}
 		}
 	}
 	for (const x of [-7, 0, 7]) {
@@ -762,13 +847,11 @@ export async function makeDepot(
 	pine.emissiveMap = pine.map
 	pine.emissive.setRGB(0.32, 0.24, 0.14)
 	const { boards, intact } = shippingBox(pine, steel, yellow)
-	const shipping = new Map(
-		SHIPPING_BOXES.map((bounds) => {
-			const crate = intact.clone()
-			bounds.getCenter(crate.position)
-			scene.add(crate)
-			return [bounds, crate]
-		}),
-	)
-	return { gate, switches, crates, medkits, sun, water, boards, shipping }
+	for (const bounds of SHIPPING_BOXES) {
+		const crate = intact.clone()
+		bounds.getCenter(crate.position)
+		scene.add(crate)
+		breakables.set(bounds, { intact: crate, boards })
+	}
+	return { gate, switches, crates, medkits, sun, water, breakables }
 }

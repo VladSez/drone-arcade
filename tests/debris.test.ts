@@ -215,3 +215,23 @@ test('light reaches the floor right beside a crate', () => {
 		assert.ok(distanceToCover(new Ray(beside, new Vector3(0, 1, 0))) > 9)
 	}
 })
+
+test('only wreckage resting on the broken half loses support', () => {
+	const run = startRun('Normal')
+	const { debris } = run
+	for (const x of [-6.75, -5.25]) {
+		const part = block(0.2, 0.15, 0.2)
+		part.position.set(x, 2.5, 7.5)
+		debris.release(part, 3.8, still)
+	}
+	for (let i = 0; i < 40; i++) debris.update(0.1)
+	const [left, right] = debris.root.children
+	assert.ok(left.position.y > 2 && right.position.y > 2)
+	run.player.set(-6.75, 1.66, 11)
+	fire(run, new Vector3(0, 0, -1), true)
+	for (const [bounds, impact] of run.smashed)
+		debris.smash(bounds, new Group(), impact)
+	for (let i = 0; i < 20; i++) debris.update(0.1)
+	assert.ok(left.position.y < 0.2)
+	assert.ok(right.position.y > 2)
+})

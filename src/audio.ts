@@ -1,4 +1,4 @@
-import { clearPath } from './arena.ts'
+import { clearPath, FLOOR_SOLIDS } from './arena.ts'
 import {
 	type Point,
 	type SoundOptions,
@@ -21,6 +21,7 @@ const LOUDNESS = 0.68
 const DRY = 0.3
 /** Muffles threats behind cover without hiding them. */
 const COVERED = 0.6
+let obstacles = FLOOR_SOLIDS
 const ears = { x: 0, y: 0, z: 0 }
 
 // Recording volumes, set to sit level with the synthesized sounds they replace.
@@ -92,11 +93,19 @@ export function play(
 }
 
 function hidden(at: Point) {
-	return COVERED * occlusionBetween(ears, at, clearPath)
+	return (
+		COVERED *
+		occlusionBetween(ears, at, (from, to) => clearPath(from, to, obstacles))
+	)
 }
 
 /** Moves the player's ears. Call once a frame. */
-export function hear(position: Point, forward: Point) {
+export function hear(
+	position: Point,
+	forward: Point,
+	solids: typeof FLOOR_SOLIDS,
+) {
+	obstacles = solids
 	if (!context) return
 	ears.x = position.x
 	ears.y = position.y

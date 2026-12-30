@@ -1,14 +1,17 @@
 import { Box3, Ray, Vector3 } from 'three'
 
+import type { Impact } from './ground.ts'
 import type { Run } from './simulation.ts'
 
-export const COVER = [
+const CRATE_LAYOUT = [
 	[-6, 8, 3, 2.1, 2],
 	[4, 6, 2, 1.35, 2],
 	[-3, -2, 2.6, 1.45, 2],
 	[6, -6, 3, 2, 2],
 	[-7, -11, 3, 1.4, 2],
 	[2, -13, 2, 1.4, 2],
+] as const
+export const WAGONS = [
 	[-11, 0, 2, 2.6, 10],
 	[11, 10, 2, 2.6, 9],
 ] as const
@@ -19,15 +22,17 @@ export const SWITCHES = [
 ]
 // Four planks sit on the wooden crates. The long wagons have no lid.
 export const LID_HEIGHT = 0.076
-/** Everything solid on the floor: the crates, wagons and power boxes. */
-export const OBSTACLES = [
-	...COVER.map(
-		([x, z, w, h, d]) =>
-			new Box3(
-				new Vector3(x - w / 2, 0, z - d / 2),
-				new Vector3(x + w / 2, d > 5 ? h : h + LID_HEIGHT, z + d / 2),
-			),
-	),
+function floorBox(x: number, z: number, w: number, h: number, d: number) {
+	return new Box3(
+		new Vector3(x - w / 2, 0, z - d / 2),
+		new Vector3(x + w / 2, h, z + d / 2),
+	)
+}
+const CRATES = CRATE_LAYOUT.map(([x, z, w, h, d]) =>
+	floorBox(x, z, w, h + LID_HEIGHT, d),
+)
+export const FIXED_OBSTACLES = [
+	...WAGONS.map(([x, z, w, h, d]) => floorBox(x, z, w, h, d)),
 	...SWITCHES.map(
 		({ x, z }) =>
 			new Box3(
@@ -36,6 +41,9 @@ export const OBSTACLES = [
 			),
 	),
 ]
+/** Full footprints in the untouched depot. In play, use run.obstacles. */
+export const OBSTACLES = [...CRATES, ...FIXED_OBSTACLES]
+
 /** Light shipping boxes on the plank lids. They never obstruct a walking route. */
 export const BOX_SIZE = new Vector3(0.82, 0.62, 0.68)
 export const SHIPPING_BOXES = [
@@ -48,21 +56,70 @@ export const SHIPPING_BOXES = [
 	[4, 0.77, -0.42],
 	[5, -0.41, 0.4],
 ].map(([index, dx, dz]) => {
-	const [x, z] = COVER[index]
+	const [x, z] = CRATE_LAYOUT[index]
 	const center = new Vector3(
 		x + dx,
-		OBSTACLES[index].max.y + BOX_SIZE.y / 2,
+		CRATES[index].max.y + BOX_SIZE.y / 2,
 		z + dz,
 	)
 	return new Box3().setFromCenterAndSize(center, BOX_SIZE)
 })
 
-// Shots also stop at the steel edges and projecting braces on the front and
-// back faces. The floor beside them is open, so the light bake must not use these.
-const SOLID_SURFACES = OBSTACLES.map((bounds, i) =>
-	i < COVER.length
+// Each crate has two independently supported halves. The same bounds identify
+// a section for walking, shots, rendering and loose debris.
+export const SECTIONS = CRATES.flatMap((crate) => {
+	const middle = (crate.min.x + crate.max.x) / 2
+	const left = crate.clone()
+	const right = crate.clone()
+	left.max.x = right.min.x = middle
+	return [left, right]
+})
+export const FLOOR_SOLIDS = [...FIXED_OBSTACLES, ...SECTIONS]
+
+// A solid shotgun hit, three rifle rounds or one dive breaks a fresh section.
+export const SECTION_STRENGTH = 9
+
+export function intactBoxes() {
+	const boxes = new Map<Box3, number>()
+	for (const section of SECTIONS) boxes.set(section, SECTION_STRENGTH)
+	for (const box of SHIPPING_BOXES) boxes.set(box, 1)
+	return boxes
+}
+
+/** Apply a whole impact after tracing the shell against the intact cover. */
+export function damageBox(run: Run, box: Box3, impact: Impact, damage: number) {
+	const strength = run.boxes.get(box)
+	if (strength === undefined) return
+	if (strength > damage) {
+		run.boxes.set(box, strength - damage)
+		return
+	}
+	run.boxes.delete(box)
+	run.smashed.set(box, impact)
+	if (!SECTIONS.includes(box)) return
+	run.obstacles = run.obstacles.filter((solid) => solid !== box)
+	for (const load of SHIPPING_BOXES) {
+		const center = load.getCenter(new Vector3())
+		if (!box.containsPoint(center.setY(box.max.y))) continue
+		if (run.boxes.delete(load))
+			run.smashed.set(load, { point: center, direction: impact.direction })
+	}
+}
+
+// Steel edges and braces project beyond the walkable footprint. Keep the
+// centre seam flush so a shot just inside the opening passes through.
+const FIXED_SURFACES = FIXED_OBSTACLES.map((bounds, index) =>
+	index < WAGONS.length
 		? bounds.clone().expandByVector(new Vector3(0.06, 0, 0.1))
 		: bounds,
+)
+const SECTION_SURFACES = new Map(
+	SECTIONS.map((section, i) => {
+		const face = section.clone().expandByVector(new Vector3(0, 0, 0.1))
+		if (i % 2 === 0) face.min.x -= 0.06
+		else face.max.x += 0.06
+		return [section, face]
+	}),
 )
 const ROOM = new Box3(new Vector3(-12, 0, -18), new Vector3(12, 10, 18))
 
@@ -82,15 +139,16 @@ export function distanceToCover(ray: Ray, solids = OBSTACLES) {
  * Wreckage lighter than `minMass` kilograms is ignored.
  */
 export function coverHit(ray: Ray, run: Run, minMass = 0) {
-	let distance = SOLID_SURFACES.some((box) => box.containsPoint(ray.origin))
+	let distance = FIXED_SURFACES.some((box) => box.containsPoint(ray.origin))
 		? 0
-		: distanceToCover(ray, SOLID_SURFACES)
+		: distanceToCover(ray, FIXED_SURFACES)
 	let box: Box3 | undefined
 	const point = new Vector3()
-	for (const candidate of run.boxes) {
-		if (candidate.containsPoint(ray.origin))
+	for (const candidate of run.boxes.keys()) {
+		const surface = SECTION_SURFACES.get(candidate) ?? candidate
+		if (surface.containsPoint(ray.origin))
 			return { distance: 0, box: candidate, piece: undefined }
-		if (!ray.intersectBox(candidate, point)) continue
+		if (!ray.intersectBox(surface, point)) continue
 		const range = point.distanceTo(ray.origin)
 		if (range >= distance) continue
 		distance = range
@@ -104,12 +162,12 @@ type Point = { x: number; y: number; z: number }
 const sight = new Ray()
 const crossing = new Vector3()
 /** True when no crate, wagon or power box stands between two points. */
-export function clearPath(from: Point, to: Point) {
+export function clearPath(from: Point, to: Point, obstacles: Box3[]) {
 	sight.origin.set(from.x, from.y, from.z)
 	sight.direction.set(to.x - from.x, to.y - from.y, to.z - from.z)
 	const length = sight.direction.length()
 	sight.direction.normalize()
-	return !OBSTACLES.some(
+	return !obstacles.some(
 		(box) =>
 			sight.intersectBox(box, crossing) &&
 			crossing.distanceTo(sight.origin) < length - 0.05,
@@ -118,27 +176,34 @@ export function clearPath(from: Point, to: Point) {
 
 const ROBOT_RADIUS = 0.36
 const probe = new Vector3()
-function blocked(x: number, z: number, margin: number) {
+function blocked(x: number, z: number, margin: number, obstacles: Box3[]) {
 	if (Math.abs(x) > 11.4 || Math.abs(z) > 17.4) return true
 	probe.set(x, 0.5, z)
-	return OBSTACLES.some((box) => box.distanceToPoint(probe) < margin)
+	return obstacles.some((box) => box.distanceToPoint(probe) < margin)
 }
 
 /** Walk along the floor, sliding past anything in the way. */
-export function slide(position: Vector3, x: number, z: number) {
-	if (!blocked(position.x + x, position.z, ROBOT_RADIUS)) position.x += x
-	if (!blocked(position.x, position.z + z, ROBOT_RADIUS)) position.z += z
+export function slide(
+	obstacles: Box3[],
+	position: Vector3,
+	x: number,
+	z: number,
+) {
+	if (!blocked(position.x + x, position.z, ROBOT_RADIUS, obstacles))
+		position.x += x
+	if (!blocked(position.x, position.z + z, ROBOT_RADIUS, obstacles))
+		position.z += z
 }
 
 /** True when a robot can run straight to a point without clipping a crate. */
-export function openGround(from: Vector3, to: Vector3) {
+export function openGround(from: Vector3, to: Vector3, obstacles = OBSTACLES) {
 	const steps = Math.ceil(Math.hypot(to.x - from.x, to.z - from.z) / 0.2)
 	for (let i = 1; i < steps; i++) {
 		const t = i / steps
 		const x = from.x + (to.x - from.x) * t
 		const z = from.z + (to.z - from.z) * t
 		// Stay wider than the collision margin, or a robot can wedge on a corner.
-		if (blocked(x, z, 0.41)) return false
+		if (blocked(x, z, 0.41, obstacles)) return false
 	}
 	return true
 }
@@ -146,15 +211,20 @@ export function openGround(from: Vector3, to: Vector3) {
 const CELL = 0.5
 const COLUMNS = 48
 const ROWS = 72
-const WALKABLE = Array.from(
-	{ length: COLUMNS * ROWS },
-	(_, i) =>
-		!blocked(
-			((i % COLUMNS) + 0.5) * CELL - 12,
-			(Math.floor(i / COLUMNS) + 0.5) * CELL - 18,
-			0.42,
-		),
-)
+function walkableCells(obstacles: Box3[]) {
+	return Array.from(
+		{ length: COLUMNS * ROWS },
+		(_, i) =>
+			!blocked(
+				((i % COLUMNS) + 0.5) * CELL - 12,
+				(Math.floor(i / COLUMNS) + 0.5) * CELL - 18,
+				0.42,
+				obstacles,
+			),
+	)
+}
+let fieldObstacles = FLOOR_SOLIDS
+let walkable = walkableCells(fieldObstacles)
 const NEIGHBOURS = [-1, 0, 1].flatMap((dz) =>
 	[-1, 0, 1].filter((dx) => dx || dz).map((dx) => ({ dx, dz })),
 )
@@ -170,7 +240,13 @@ let fieldTarget = -1
 let field = new Float32Array(COLUMNS * ROWS)
 
 /** Flood distances out from the player once per cell. Every robot shares the result. */
-function distanceField(target: Vector3) {
+function distanceField(target: Vector3, obstacles: Box3[]) {
+	// A section breaking changes the shortest route even for a stationary target.
+	if (fieldObstacles !== obstacles) {
+		fieldObstacles = obstacles
+		walkable = walkableCells(obstacles)
+		fieldTarget = -1
+	}
 	const { column, row } = cell(target)
 	const start = row * COLUMNS + column
 	if (start === fieldTarget) return field
@@ -190,10 +266,10 @@ function distanceField(target: Vector3) {
 				const other = row * COLUMNS + column
 				// Do not cut a corner between two blocked cells.
 				if (
-					!WALKABLE[other] ||
+					!walkable[other] ||
 					(dx &&
 						dz &&
-						(!WALKABLE[z * COLUMNS + column] || !WALKABLE[row * COLUMNS + x]))
+						(!walkable[z * COLUMNS + column] || !walkable[row * COLUMNS + x]))
 				)
 					continue
 				const distance = field[index] + Math.hypot(dx, dz)
@@ -208,9 +284,15 @@ function distanceField(target: Vector3) {
 }
 
 /** Direction of the next step towards a target, around any cover. */
-export function heading(from: Vector3, to: Vector3, out: Vector3) {
-	if (openGround(from, to)) return out.subVectors(to, from).setY(0).normalize()
-	const distances = distanceField(to)
+export function heading(
+	from: Vector3,
+	to: Vector3,
+	out: Vector3,
+	obstacles = FLOOR_SOLIDS,
+) {
+	if (openGround(from, to, obstacles))
+		return out.subVectors(to, from).setY(0).normalize()
+	const distances = distanceField(to, obstacles)
 	const { column, row } = cell(from)
 	let best = Infinity
 	out.set(0, 0, 0)
@@ -222,7 +304,7 @@ export function heading(from: Vector3, to: Vector3, out: Vector3) {
 		if (distance >= best) continue
 		if (dx && dz) {
 			const shortcut =
-				WALKABLE[row * COLUMNS + x] && WALKABLE[z * COLUMNS + column]
+				walkable[row * COLUMNS + x] && walkable[z * COLUMNS + column]
 			if (!shortcut) continue
 		}
 		best = distance

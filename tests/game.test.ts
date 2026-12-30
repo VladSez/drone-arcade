@@ -23,6 +23,8 @@ import {
 	LANDINGS,
 	OBSTACLES,
 	SHIPPING_BOXES,
+	SECTIONS,
+	clearPath,
 	heading,
 	openGround,
 } from '../src/arena.ts'
@@ -809,4 +811,91 @@ test('a close leg blast or repeated hits on a stripped leg collapse the sentinel
 		assert.equal(run.kills, 1)
 		assert.equal(run.drops.length, 1)
 	}
+})
+
+test('each half absorbs its breaking shell and opens a separate lane', () => {
+	const run = startRun('Normal')
+	advance(run, 0.01)
+	const [left, right] = SECTIONS
+	run.player.set(-5.25, 1.66, 11)
+	const drone = run.drones[0]
+	drone.position.set(-5.25, 1.66, 5)
+	const other = startRun('Normal')
+	assert.ok(!openGround(run.player, drone.position, run.obstacles))
+	const impacts = fire(run, forward, true)
+	assert.ok(impacts?.every((impact) => impact.box === right))
+	assert.equal(run.kills, 0)
+	assert.ok(run.smashed.has(right))
+	assert.ok(run.smashed.has(SHIPPING_BOXES[2]))
+	assert.ok(run.boxes.has(left))
+	assert.ok(openGround(run.player, drone.position, run.obstacles))
+	assert.ok(clearPath(run.player, drone.position, run.obstacles))
+	assert.ok(!openGround(run.player, drone.position, other.obstacles))
+	assert.ok(other.boxes.has(right))
+	run.cooldown = 0
+	fire(run, forward, true)
+	assert.equal(run.kills, 1)
+	for (let i = 0; i < 50; i++) movePlayer(run, new Vector3(0, 0, -0.1))
+	assert.ok(run.player.z < right.min.z)
+
+	run.player.set(-6.75, 1.66, 11)
+	for (let i = 0; i < 50; i++) movePlayer(run, new Vector3(0, 0, -0.1))
+	assert.ok(run.player.z > left.max.z)
+	run.cooldown = 0
+	fire(run, forward, true)
+	assert.ok(run.smashed.has(left))
+})
+
+test('only the load on the destroyed half breaks and a hound can cross the gap', () => {
+	const run = arena()
+	run.player.set(3.5, 1.66, 9)
+	const hound = place(run, 'hound', 3.5, 3)
+	const aim = new Vector3(3.5, 0.8, 7).sub(run.player).normalize()
+	fire(run, aim, true)
+	assert.ok(!run.boxes.has(SHIPPING_BOXES[0]))
+	assert.ok(run.boxes.has(SHIPPING_BOXES[1]))
+	assert.ok(run.boxes.has(SECTIONS[3]))
+	advance(run, 0.7)
+	assert.ok(hound.position.z > 5)
+	assert.ok(hound.position.x > 3 && hound.position.x < 4)
+})
+
+test('a diving drone breaks one section without kill credit', () => {
+	const run = startRun('Normal')
+	advance(run, 0.01)
+	const drone = run.drones[0]
+	drone.position.set(-6.75, 1.5, 10)
+	drone.dive = forward.clone().multiplyScalar(13)
+	advance(run, 0.1)
+	assert.ok(run.smashed.has(SECTIONS[0]))
+	assert.ok(run.boxes.has(SECTIONS[1]))
+	assert.ok(!run.drones.includes(drone))
+	assert.equal(run.kills, 0)
+})
+
+test('the laser leaves cover intact and a full rifle burst breaks one half', () => {
+	const run = arena()
+	run.player.set(-5.25, 1.66, 11)
+	const sentinel = place(run, 'sentinel', -5.25, 4)
+	assert.ok(sentinel.kind === 'sentinel')
+	sentinel.state = 'burst'
+	sentinel.aim.copy(run.player).setY(1.28)
+	for (let i = 0; i < 5; i++)
+		assert.equal(trace(run, sentinel).box, SECTIONS[1])
+	advance(run, 0.2)
+	assert.ok(run.boxes.has(SECTIONS[1]))
+	advance(run, 0.1)
+	assert.ok(run.smashed.has(SECTIONS[1]))
+	assert.ok(run.boxes.has(SECTIONS[0]))
+	assert.equal(run.health, 100)
+	assert.equal(trace(run, sentinel).hit, true)
+})
+
+test('a shot on the centre seam opens just one half of a fresh crate', () => {
+	const run = arena()
+	run.player.set(-6, 1.66, 11)
+	const impacts = fire(run, forward, true)
+	assert.ok(impacts?.some(({ box }) => box === SECTIONS[0]))
+	assert.ok(impacts?.some(({ box }) => box === SECTIONS[1]))
+	assert.notEqual(run.boxes.has(SECTIONS[0]), run.boxes.has(SECTIONS[1]))
 })
