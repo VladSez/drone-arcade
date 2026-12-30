@@ -4,6 +4,11 @@ const loader = new T.TextureLoader()
 const textures = new Map<string, T.Texture>()
 const pending: Promise<void>[] = []
 
+/** Where a file from `public/` is served, also when the game is in a subfolder. */
+export function asset(path: string) {
+	return import.meta.env.BASE_URL + path
+}
+
 /** Share image memory across parts, retaining each material's own UV scale. */
 export function texture(path: string, x = 1, y = 1, color = false) {
 	const key = [path, x, y, color].join(':')
@@ -11,7 +16,7 @@ export function texture(path: string, x = 1, y = 1, color = false) {
 	if (cached) return cached
 	const map = new T.Texture()
 	pending.push(
-		loader.loadAsync(path).then((source) => {
+		loader.loadAsync(asset(path)).then((source) => {
 			map.image = source.image
 			map.needsUpdate = true
 		}),
@@ -34,7 +39,7 @@ export async function finishTextures(onProgress?: (share: number) => void) {
 }
 
 export function scanned(file: string, x = 1, y = 1) {
-	const prefix = '/materials/' + file
+	const prefix = 'materials/' + file
 	const original = [
 		'concrete_floor_damaged_01',
 		'concrete_layers_02',
@@ -43,7 +48,7 @@ export function scanned(file: string, x = 1, y = 1) {
 	].includes(file)
 	return {
 		map: texture(
-			original ? '/' + file + '.jpg' : prefix + '_diffuse.jpg',
+			original ? file + '.jpg' : prefix + '_diffuse.jpg',
 			x,
 			y,
 			true,
@@ -55,7 +60,7 @@ export function scanned(file: string, x = 1, y = 1) {
 
 /** Let highlights break up over the oxide, and expose brighter metal on worn bevels. */
 export function bluedMetal(tint: number, finish: number) {
-	const steel = texture('/materials/bluing.png')
+	const steel = texture('materials/bluing.png')
 	const metal = new T.MeshStandardMaterial({
 		map: steel,
 		color: tint,

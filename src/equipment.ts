@@ -47,7 +47,7 @@ function print(
 		map,
 		alphaTest: 0.5,
 		roughness: 0.76,
-		bumpMap: texture('/materials/bluing.png'),
+		bumpMap: texture('materials/bluing.png'),
 		bumpScale: 0.00015,
 	})
 }
