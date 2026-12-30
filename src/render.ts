@@ -2,7 +2,7 @@ import * as T from 'three'
 import { makeBlast } from './blast.ts'
 import { makeDepot } from './depot.ts'
 import { makeDischarge } from './discharge.ts'
-import { DRONE_CUTS, makeDrone } from './drone.ts'
+import { makeDrone } from './drone.ts'
 import { makeGore } from './gore.ts'
 import { type Robot, laser, robots, trace } from './ground.ts'
 import { makeHound } from './hound.ts'
@@ -14,7 +14,7 @@ import { bend, widen } from './lens.ts'
 import { makeMotes } from './motes.ts'
 import { makeOptics } from './optics.ts'
 import { finishTextures } from './materials.ts'
-import { type Drone, type Run, MAX_DRONES } from './simulation.ts'
+import { type Run, MAX_DRONES } from './simulation.ts'
 
 /** Reports how much is ready, from 0 to 1, and lets the page repaint. */
 type Progress = (share: number) => Promise<void>
@@ -44,10 +44,6 @@ export async function makeView(
 		drone.body.visible = false
 		scene.add(drone.body)
 	}
-
-	const wreck = makeDrone()
-	// The propeller blur disappears once the motors stop.
-	for (const blade of wreck.blades) blade.visible = false
 	// A wave contains at most two hounds and one sentinel. Detached meshes
 	// are independent, so each rig can return to the pool on the next frame.
 	const pools = {
@@ -315,13 +311,6 @@ export async function makeView(
 	renderer.render(scene, camera)
 	spare.forEach(({ root }) => (root.visible = false))
 	await progress(0.95)
-	function poseDrone(body: T.Group, drone: Drone, time: number) {
-		body.scale.setScalar(drone.size)
-		body.position.copy(drone.position)
-		body.lookAt(camera.position)
-		body.rotateZ(Math.sin(time * 2 + drone.phase) * 0.265)
-		body.rotateX(0.21 + 0.101 * Math.cos(time * 2.7 + drone.phase))
-	}
 	function draw(run: Run, dt: number, aiming: boolean, stride: number) {
 		grip.visible = !hideGun
 		const { debris } = run
@@ -385,7 +374,8 @@ export async function makeView(
 			const drone = run.drones[i]
 			body.visible = Boolean(drone)
 			if (!drone) return
-			poseDrone(body, drone, run.time)
+			body.scale.setScalar(drone.size)
+			body.position.copy(drone.position)
 			const distance = drone.position.distanceToSquared(camera.position)
 			if (distance < closest) {
 				closest = distance
@@ -394,7 +384,9 @@ export async function makeView(
 					.copy(drone.position)
 					.lerp(camera.position, Math.min(0.5, 0.43 / Math.sqrt(distance)))
 			}
-
+			body.lookAt(camera.position)
+			body.rotateZ(Math.sin(run.time * 2 + drone.phase) * 0.265)
+			body.rotateX(0.21 + 0.101 * Math.cos(run.time * 2.7 + drone.phase))
 			blades.forEach(
 				(blade, j) => (blade.rotation.y = run.time * (j % 2 ? 72 : -72)),
 			)
@@ -418,12 +410,6 @@ export async function makeView(
 			blast.dust(impact.point, 15, 0.65)
 		}
 		run.smashed.clear()
-		for (const drone of run.crashes.splice(0)) {
-			wreck.body.visible = true
-			for (const fan of wreck.fans) fan.visible = true
-			poseDrone(wreck.body, drone, run.time)
-			debris.crash(drone, wreck.body, wreck.fans, DRONE_CUTS)
-		}
 		drawRobots(run, dt)
 		const clatter = debris.update(dt)
 		blast.update(dt, camera)

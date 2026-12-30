@@ -37,7 +37,7 @@ Shoot the pale wooden shipping boxes on top of the big crates to break them apar
 
 Leg hits slow ground robots and shorten a hound’s leap. A glancing leg hit strips a sentinel’s shin guard. Hit that leg again or land a concentrated close shot to sever it. Losing a leg or its head brings the sentinel down. Shoot off a hand or arm to force it to fire single rounds. Disable both grips and it drops.
 
-The red laser shows where the rifle will hit. Cover, other machines and wreckage can stop a round. A drone goes down in one hit and sheds its four fan housings. Keep shooting the wreckage to tear joints loose and break detached parts into fragments. These shots use ammo without awarding extra kills.
+The red laser shows where the rifle will hit. Cover, other machines and wreckage can stop a round. A drone goes down in one hit and bursts into scraps. Keep shooting the wreckage to tear joints loose and break detached parts into fragments. These shots use ammo without awarding extra kills.
 
 A flashing eye and double chirp warn you that a drone is lining up a dive. It anticipates your movement, even at a sprint. Change direction when the eye flares and the pitch drops. Once launched, a drone flies straight.
 
@@ -67,7 +67,7 @@ Freeze the damage effects at any moment with [blast](http://127.0.0.1:5194/scrip
 
 Inspect a robot in any pose with the [robot study](http://127.0.0.1:5194/scripts/robots.html?kind=sentinel&state=aim&t=0.9&d=2). `kind` is `sentinel` or `hound`. `state` is any state listed in `src/ground.ts`, `d` is the distance in meters and `turn` is the heading in radians.
 
-Detached armor, hinged limbs, drone assemblies and broken boards use Cannon at 120 Hz. They inherit motion from the hit and collide with each other, the rails and the depot. Debris leaves walking routes clear. Up to 72 physical pieces remain for 30 seconds. Small fragments clear after five seconds. Explosions add smoke, flame and sparks. Blood on the lens is a height field: the film shader derives its absorption, refraction and highlights from thickness. Camera shake is reduced when the system asks for reduced motion.
+Detached armor, hinged limbs, hound sections and broken boards use Cannon at 120 Hz. They inherit motion from the hit and collide with each other, the rails and the depot. Debris leaves walking routes clear. Up to 72 physical pieces remain for 30 seconds. Small fragments clear after five seconds. Explosions add smoke, flame and sparks. Blood on the lens is a height field: the film shader derives its absorption, refraction and highlights from thickness. Camera shake is reduced when the system asks for reduced motion.
 
 The bodycam look is on by default and remembered in the browser. It adds sway and a slight lens bend, and leaves the colours, exposure and sharpness alone. Extra sway only rolls and shifts the camera, so shots still land on the reticle. `src/lens.ts` holds the lens curve, which also places the on-screen markers. With reduced motion, the sway shrinks.
 

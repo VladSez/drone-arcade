@@ -1,4 +1,3 @@
-import { prepare, type Cut } from './shatter.ts'
 import * as T from 'three'
 import { box, cylinder, combine, glow, line, ring } from './models.ts'
 import { bluedMetal, scanned } from './materials.ts'
@@ -149,7 +148,7 @@ function hull() {
 		for (const end of [-1, 1]) {
 			const x = side * 0.778
 			const z = end * 0.572
-
+			fan(frame, x, z)
 			const angle = -0.64 * side * end
 			box(
 				frame,
@@ -333,45 +332,21 @@ function rotor() {
 
 const FRAME_MODEL = hull()
 const FAN_MODEL = rotor()
-const DUCT = new T.Group()
-fan(DUCT, 0, 0)
-combine(DUCT)
-
-/** The core and four arms come apart, and every fan snaps into quarters. */
-export const DRONE_CUTS: Record<'hull' | 'fan', Cut> = {
-	hull: {
-		sections: 5,
-		at: ({ x, z }) =>
-			Math.abs(x) < 0.27 ? 0 : 1 + Number(x > 0) + 2 * Number(z > 0),
-	},
-	fan: {
-		sections: 4,
-		at: ({ x, z }) => Number(x + z * 0.4 > 0) + 2 * Number(z - x * 0.4 > 0),
-	},
-}
-prepare(FRAME_MODEL, DRONE_CUTS.hull)
-prepare(DUCT, DRONE_CUTS.fan)
-prepare(FAN_MODEL, DRONE_CUTS.fan)
 
 /** Share geometry and textures across the swarm. Each rotor can spin independently. */
 export function makeDrone() {
 	const body = FRAME_MODEL.clone()
 	const blades: T.Group[] = []
-	const fans: T.Group[] = []
 	for (const side of [-1, 1]) {
 		for (const end of [-1, 1]) {
 			const prop = FAN_MODEL.clone()
-			const duct = DUCT.clone()
-			duct.position.set(side * 0.778, 0, end * 0.572)
-			prop.position.y = 0.102
-			duct.add(prop)
-			body.add(duct)
-			fans.push(duct)
+			prop.position.set(side * 0.778, 0.102, end * 0.572)
+			body.add(prop)
 			blades.push(prop)
 		}
 	}
 	const eye = glow(body, 0xff2307, 0.84, 0, -0.064, 0.606)
 	const flare = glow(body, 0xff2700, 1.27, 0, -0.064, 0.617)
 	flare.scale.y = 0.047
-	return { body, blades, eye, flare, fans }
+	return { body, blades, eye, flare }
 }

@@ -63,7 +63,9 @@ function block(width: number, height: number, depth: number) {
 	return group
 }
 
-test('a follow-up shell splits the drone hull without awarding another kill', () => {
+const still = new Vector3()
+
+test('shooting loose wreckage splits it without awarding another kill', () => {
 	const run = startRun('Normal')
 	update(run, 0.01)
 	const drone = run.drones[0]
@@ -72,7 +74,7 @@ test('a follow-up shell splits the drone hull without awarding another kill', ()
 	fire(run, forward, true)
 	const hull = block(0.7, 0.4, 0.45)
 	hull.position.copy(drone.position)
-	run.debris.crash(drone, hull, [])
+	run.debris.release(hull, 3.8, still)
 	const [wreck] = run.debris.root.children
 	run.cooldown = 0
 	const hits = fire(run, forward, true)
@@ -127,15 +129,7 @@ test('a piece shields the player from the rifle and a crate protects the piece',
 	sentinel.aim.copy(run.player).setY(1.28)
 	const cover = block(1, 1, 0.2)
 	cover.position.set(0, 1.35, 10)
-	const hull = {
-		position: cover.position,
-		velocity: new Vector3(),
-		phase: 0,
-		flank: 0,
-		size: 0.49,
-		attackIn: 0,
-	}
-	run.debris.crash(hull, cover, [])
+	run.debris.release(cover, 3.8, still)
 	assert.ok(trace(run, sentinel).piece)
 	update(run, 0.01)
 	assert.equal(run.health, 100)
@@ -143,29 +137,18 @@ test('a piece shields the player from the rifle and a crate protects the piece',
 
 	const second = block(1, 1, 0.2)
 	second.position.set(-6, 1.4, 6)
-	run.debris.crash({ ...hull, position: second.position }, second, [])
+	run.debris.release(second, 3.8, still)
 	run.player.set(-6, 1.4, 10)
 	const hits = fire(run, new Vector3(0, 0, -1), true)
 	assert.ok(hits?.every((hit) => !hit.piece && hit.position.z >= 9))
 })
-
-function wreckage(position: Vector3) {
-	return {
-		position,
-		velocity: new Vector3(),
-		phase: 0,
-		flank: 0,
-		size: 0.49,
-		attackIn: 0,
-	}
-}
 
 test('wreckage resting on a shipping box falls when the box breaks', () => {
 	const { debris } = startRun('Normal')
 	const [box] = SHIPPING_BOXES
 	const hull = block(0.3, 0.15, 0.3)
 	box.getCenter(hull.position).setY(box.max.y + 0.3)
-	debris.crash(wreckage(hull.position.clone()), hull, [])
+	debris.release(hull, 3.8, still)
 	const [part] = debris.root.children
 	for (let i = 0; i < 40; i++) debris.update(0.1)
 	assert.ok(part.position.y > box.max.y)
@@ -184,10 +167,7 @@ test('a wreck breaks into sections that fly apart and keep the whole surface', (
 	hull.add(new Mesh(beam))
 	hull.position.set(0, 2, 0)
 	const cut = { sections: 2, at: ({ x }: Vector3) => Number(x > 0) }
-	debris.crash(wreckage(hull.position.clone()), hull, [], {
-		hull: cut,
-		fan: cut,
-	})
+	debris.breakUp(hull, 3.8, still, undefined, cut)
 	const parts = debris.root.children.map(({ children }) => {
 		const { geometry } = children[0] as Mesh
 		geometry.computeBoundingBox()
@@ -213,7 +193,7 @@ test('a wreck breaks into sections that fly apart and keep the whole surface', (
 	assert.ok(right.position.x - left.position.x > 0.6)
 })
 
-test('a dive ignores light debris and stops at a heavy hull', () => {
+test('a dive ignores light debris and stops at heavy wreckage', () => {
 	for (const heavy of [false, true]) {
 		const run = startRun('Normal')
 		update(run, 0.01)
@@ -222,10 +202,7 @@ test('a dive ignores light debris and stops at a heavy hull', () => {
 		drone.dive = new Vector3(0, 0, 13)
 		const part = block(0.3, 0.3, 0.1)
 		part.position.set(0, 1.66, 8)
-		const crash = wreckage(part.position.clone())
-		// A hull weighs 3.8 kg and a fan housing 0.55 kg.
-		if (heavy) run.debris.crash(crash, part, [])
-		else run.debris.crash(crash, new Group(), [part])
+		run.debris.release(part, heavy ? 3.8 : 0.55, still)
 		for (let i = 0; i < 90 && run.drones.includes(drone); i++)
 			update(run, 1 / 90)
 		assert.equal(run.health, heavy ? 100 : 66)

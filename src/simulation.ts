@@ -92,7 +92,6 @@ export function startRun(difficulty: Difficulty) {
 		// Render the severed parts once, from the last animated pose.
 		debris: makeDebris(),
 		wrecks: [] as Robot[],
-		crashes: [] as Drone[],
 		boxes: new Set(SHIPPING_BOXES),
 		smashed: new Map<Box3, Impact>(),
 		events: [] as RobotEvent[],
@@ -115,8 +114,6 @@ export function startRun(difficulty: Difficulty) {
 }
 export type Run = ReturnType<typeof startRun>
 export type Drone = {
-	velocity: Vector3
-	impact?: Impact
 	position: Vector3
 	phase: number
 	flank: number
@@ -210,7 +207,6 @@ function spawnWave(run: Run) {
 	for (let i = 0; i < drones; i++) {
 		const flank = lanes[i]
 		run.drones.push({
-			velocity: new Vector3(),
 			position: new Vector3(flank * (z < 0 ? 7 : -7), 3.8 + i, z),
 			size: 0.49,
 			flank,
@@ -331,10 +327,7 @@ export function fire(run: Run, direction: Vector3, aiming: boolean) {
 			else wound.body += damage
 			wounds.set(robot, wound)
 		}
-		if (hit && !downed.has(hit)) {
-			hit.impact = { point: position, direction: aim }
-			downed.add(hit)
-		}
+		if (hit) downed.add(hit)
 		if (box && !smashed.has(box))
 			smashed.set(box, { point: position, direction: aim })
 		impacts.push({ position, hit: Boolean(hit), robot, box, piece })
@@ -349,7 +342,6 @@ export function fire(run: Run, direction: Vector3, aiming: boolean) {
 		run.kills++
 		run.downed.drone++
 		run.waveKills++
-		run.crashes.push(drone)
 		run.drones.splice(run.drones.indexOf(drone), 1)
 		if (!enemiesLeft(run)) finishWave(run)
 	}
@@ -470,13 +462,7 @@ export function update(run: Run, dt: number, interacting = false) {
 	run.spawnIn = Math.max(0, run.spawnIn - dt)
 	if (!enemiesLeft(run) && !run.spawnIn) spawnWave(run)
 	if (run.drones.length) {
-		run.drones = run.drones.filter((drone) => {
-			drone.velocity.copy(drone.position)
-			const flying = advanceDrone(run, drone, dt)
-			drone.velocity.subVectors(drone.position, drone.velocity).divideScalar(dt)
-			if (!flying) run.crashes.push(drone)
-			return flying
-		})
+		run.drones = run.drones.filter((drone) => advanceDrone(run, drone, dt))
 		if (!enemiesLeft(run)) finishWave(run)
 	}
 	advanceRobots(run, dt)

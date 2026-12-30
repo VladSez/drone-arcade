@@ -492,9 +492,11 @@ export function makeBlast(scene: T.Scene, sunPosition: T.Vector3) {
 				wet: false,
 			})
 		}
-		// Small hot chips fill the gaps between the physical assemblies.
-		for (let i = 0; i < 9 * force; i++) {
-			const kind = i % 4
+		// A drone bursts into light scraps. The other machines leave physical
+		// wreckage, so a few small hot chips fill the gaps between their parts.
+		const bursts = force >= 1
+		for (let i = 0; i < (bursts ? 20 : 9) * force; i++) {
+			const kind = !bursts ? i % 4 : i < 4 ? 0 : i < 10 ? 1 : i < 14 ? 2 : 3
 			const slot = next[kind]++ % SHARDS_PER_KIND
 			const old = shards.findIndex((s) => s.kind === kind && s.slot === slot)
 			if (old >= 0) shards.splice(old, 1)
@@ -511,7 +513,7 @@ export function makeBlast(scene: T.Scene, sunPosition: T.Vector3) {
 				rotation: new T.Quaternion().random(),
 				axis: new T.Vector3().randomDirection(),
 				spin: between(7, 25),
-				size: between(0.3, 0.7),
+				size: bursts ? between(0.6, 1.35) : between(0.3, 0.7),
 				age: 0,
 				hot: i % 3 === 0 ? between(0.5, 1.1) : 0,
 				resting: false,

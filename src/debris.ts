@@ -2,7 +2,6 @@ import * as C from 'cannon-es'
 import * as T from 'three'
 import { OBSTACLES, SHIPPING_BOXES } from './arena.ts'
 import type { Impact, Robot, Zone } from './ground.ts'
-import type { Drone } from './simulation.ts'
 import { shatter, type Cut } from './shatter.ts'
 
 export type Piece = {
@@ -345,30 +344,6 @@ export function makeDebris() {
 		}
 	}
 
-	function crash(
-		drone: Drone,
-		hull: T.Group,
-		fans: T.Group[],
-		cuts?: { hull: Cut; fan: Cut },
-	) {
-		for (const fan of fans) {
-			const away = fan
-				.getWorldPosition(new T.Vector3())
-				.sub(drone.position)
-				.normalize()
-			away.multiplyScalar(2.6).addScaledVector(drone.velocity, 0.78)
-			away.y += 1.4
-			const bodies = cuts
-				? breakUp(fan, 0.55, away, drone.impact, cuts.fan)
-				: [release(fan, 0.55, away, drone.impact)]
-			for (const body of bodies)
-				body.angularVelocity.y +=
-					Math.sign(fan.position.z * fan.position.x) * 10
-		}
-		if (cuts) breakUp(hull, 3.8, drone.velocity, drone.impact, cuts.hull)
-		else release(hull, 3.8, drone.velocity, drone.impact)
-	}
-
 	function damage(robot: Robot, rig: Rig) {
 		const { impact, velocity } = robot
 		if (impact && robot.broken.has(impact.zone)) {
@@ -508,5 +483,14 @@ export function makeDebris() {
 		nextSound = world.time + 0.085
 		return sound
 	}
-	return { root, damage, crash, smash, update, pick, strikePiece }
+	return {
+		root,
+		breakUp,
+		damage,
+		pick,
+		release,
+		smash,
+		strikePiece,
+		update,
+	}
 }

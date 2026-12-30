@@ -653,7 +653,6 @@ test('a shipping box stops the whole shell, clears the next shot and resets per 
 	run.cooldown = 0
 	fire(run, forward, true)
 	assert.equal(run.kills, 1)
-	assert.equal(run.crashes.length, 1)
 	assert.equal(run.hits, 1)
 })
 
@@ -667,7 +666,7 @@ test('a dive breaks a small box without crediting a kill', () => {
 	drone.dive = forward.clone().multiplyScalar(13)
 	advance(run, 0.1)
 	assert.equal(run.boxes.has(box), false)
-	assert.equal(run.crashes[0], drone)
+	assert.ok(!run.drones.includes(drone))
 	assert.equal(run.kills, 0)
 })
 
