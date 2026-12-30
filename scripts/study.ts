@@ -118,3 +118,17 @@ if (new URLSearchParams(location.search).has('export')) {
 		0.97,
 	)
 }
+
+/** Lets test scripts place the camera and draw single frames. */
+type Pose = { position?: number[]; yaw?: number; pitch?: number }
+Object.assign(window, {
+	study: {
+		ready: true,
+		canvas,
+		pose(pose: Pose | null) {
+			if (pose?.position) run.player.fromArray(pose.position)
+			if (pose) camera.rotation.set(pose.pitch ?? 0, pose.yaw ?? 0, 0)
+		},
+		draw: (dt = 0) => draw(run, dt, view === 'aim', 0),
+	},
+})

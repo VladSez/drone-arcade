@@ -43,7 +43,7 @@ On Normal, you have five shells loaded and seven spare. Three drone hits are fat
 - `pnpm build` typechecks and creates a static site in `dist/`. Serve it at the root of an HTTP origin.
 - `node scripts/bake.ts` regenerates the included `public/bounce.bin` and `public/ground.bin`. Run it if you change the sun, roof openings or cover. The bake approximates one diffuse bounce from sunlit patches to the walls, and estimates floor visibility using the major cover volumes. The renderer uses dynamic shadow maps, a mirrored floor view, depth-based light shafts and an HDR intermediate buffer tone-mapped for SDR displays.
 
-The title artwork was generated for this project. The playable scene, drone, robots and shotgun use original Three.js geometry. Sound effects play the WAV recordings in `sounds/`, named as in [`sounds/PROMPTS.md`](sounds/PROMPTS.md), with a different take each time where there are several. Most sounds without a recording are synthesized with Web Audio. An original industrial score in `sounds/combat-loop.mp3` plays continuously throughout each run, including breaks between waves. Textures are [CC0 Poly Haven materials](https://polyhaven.com/license) from the local asset library, including [weathered planks](https://polyhaven.com/a/weathered_planks), [green metal](https://polyhaven.com/a/green_metal_rust), [concrete layers](https://polyhaven.com/a/concrete_layers_02) and [damaged concrete](https://polyhaven.com/a/concrete_floor_damaged_01). Anton and IBM Plex Mono are bundled through Fontsource.
+The title artwork was generated for this project. The playable scene, drone, robots and shotgun use original Three.js geometry. Sound effects play the WAV recordings in `sounds/`, named as in [`sounds/PROMPTS.md`](sounds/PROMPTS.md), with a different take each time where there are several. Enemies are heard from where they are, best on headphones: in front, behind or above, muffled behind crates, with the echo of the hall. `src/spatial.ts` does the positioning and `src/audio.ts` holds the sounds and their volumes. Most sounds without a recording are synthesized with Web Audio. An original industrial score in `sounds/combat-loop.mp3` plays continuously throughout each run, including breaks between waves. Textures are [CC0 Poly Haven materials](https://polyhaven.com/license) from the local asset library, including [weathered planks](https://polyhaven.com/a/weathered_planks), [green metal](https://polyhaven.com/a/green_metal_rust), [concrete layers](https://polyhaven.com/a/concrete_layers_02) and [damaged concrete](https://polyhaven.com/a/concrete_floor_damaged_01). Anton and IBM Plex Mono are bundled through Fontsource.
 
 ## Rendering study
 
@@ -52,6 +52,8 @@ With the dev server running, open the [fixed camera](http://127.0.0.1:5194/scrip
 The [medkit](http://127.0.0.1:5194/scripts/study.html?view=medkit) view circles a pickup: `d` is the distance, `turn` the direction in radians and `y` the eye height.
 
 Add `&bodycam` to any view to see it through the bodycam.
+
+Scripts can place the camera and draw single frames through `window.study` on this page.
 
 Freeze the damage effects at any moment with [blast](http://127.0.0.1:5194/scripts/study.html?view=blast&t=0.3), [wound](http://127.0.0.1:5194/scripts/study.html?view=wound&t=0.6) or [death](http://127.0.0.1:5194/scripts/study.html?view=death&t=1.6). `t` is the time in seconds. Add `&stress` to the timing view to overlap close explosions.
 

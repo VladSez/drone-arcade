@@ -29,13 +29,14 @@ import {
 	explosion,
 	footfall,
 	gunshot,
+	hear,
 	impact,
 	landing,
 	leap,
 	play,
 	quiet,
 	ricochet,
-	rotor,
+	rotors,
 	shotgun,
 	snap,
 	snarl,
@@ -178,11 +179,6 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 		pitch = T.MathUtils.clamp(pitch - y * speed, -1.47, 1.47)
 		camera.rotation.set(pitch, yaw, 0)
 	}
-	/** How far a sound sits to the left (-) or right (+), kept in both ears. */
-	function side(position: T.Vector3) {
-		const local = camera.worldToLocal(position.clone())
-		return (0.7 * local.x) / Math.max(1, local.length())
-	}
 	function shoot() {
 		if (!run.health) return
 		if (!run.shells) {
@@ -201,15 +197,14 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 		const struck = new Set(impacts.flatMap(({ robot }) => robot ?? []))
 		for (const robot of struck) {
 			hitTime = 0.25
-			if (robot.health > 0)
-				ricochet(robot.position.distanceTo(run.player), side(robot.position))
+			if (robot.health > 0) ricochet(robot.position)
 		}
 		react()
 		for (const drone of targets) {
 			if (run.drones.includes(drone)) continue
 			hitTime = 0.25
 			explode(drone.position, drone.dive)
-			explosion(drone.position.distanceTo(run.player), side(drone.position))
+			explosion(drone.position)
 		}
 		look(0, -14)
 	}
@@ -218,36 +213,34 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 		for (const { type, robot, end, hit } of run.events.splice(0)) {
 			const { position, kind } = robot
 			const heavy = kind === 'sentinel'
-			const distance = position.distanceTo(run.player)
 			const middle = position.clone()
 			middle.y += heavy ? 1.3 : 0.5
-			const pan = side(middle)
 			if (type === 'land') {
-				landing(heavy, distance, pan)
+				landing(heavy, middle)
 				thud(position, heavy ? 1 : 0.45)
 			}
 			if (type === 'step') {
-				footfall(heavy, distance, pan)
+				footfall(heavy, middle)
 				if (heavy) thud(position, 0.09)
 			}
-			if (type === 'crouch') snarl(distance, pan)
-			if (type === 'leap') leap(distance, pan)
+			if (type === 'crouch') snarl(middle)
+			if (type === 'leap') leap(middle)
 			if (type === 'bite') {
 				snap()
 				wound(middle)
 			}
-			if (type === 'aim') charge(distance, pan)
+			if (type === 'aim') charge(middle)
 			if (type === 'shot' && end) {
-				gunshot(distance, pan)
+				gunshot(middle)
 				if (!hit) play('bullet-miss', 0.7, { delay: 0.03 })
 				const from = rifle(robot, end, Boolean(hit))
 				if (hit) wound(from ?? middle)
 			}
 			if (type === 'down') {
 				explode(middle, undefined, heavy ? 0.5 : 0.34)
-				explosion(distance + (heavy ? 5 : 9), pan)
+				explosion(middle, heavy ? 0.75 : 0.6)
 				if (heavy)
-					play('sentinel-down', 1 / (1 + distance * 0.12), { pan, delay: 0.15 })
+					play('sentinel-down', 1, { at: middle, rolloff: 0.12, delay: 0.15 })
 			}
 		}
 	}
@@ -493,12 +486,13 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 			Math.floor(before / Math.PI + 0.25)
 		) {
 			const effort = (0.5 + pace * 0.08) * (0.85 + Math.random() * 0.3)
-			if (!play('player-step', 0.3 * effort, { cutoff: 3200 }))
+			if (!play('player-step', 0.3 * effort, { cutoff: 3200, wet: 0.1 }))
 				burst(390, 0.19, 0.3 * effort)
 		}
 		if (jumpTime > 0 && jump(run)) {
 			jumpTime = 0
-			if (!play('player-step', 0.24, { cutoff: 2400 })) burst(520, 0.12, 0.2)
+			if (!play('player-step', 0.24, { cutoff: 2400, wet: 0.1 }))
+				burst(520, 0.12, 0.2)
 		}
 		jumpTime -= dt
 		const { health, reserve, shells, drones, holdIndex, gateTime } = run
@@ -506,7 +500,8 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 		const healed = run.healed.filter(Boolean).length
 		update(run, dt, keys.has('KeyE'))
 		if (airborne && !run.airborne) {
-			if (!play('player-step', 0.55, { cutoff: 3600 })) burst(300, 0.2, 0.4)
+			if (!play('player-step', 0.55, { cutoff: 3600, wet: 0.1 }))
+				burst(300, 0.2, 0.4)
 			tone(92, 46, 0.13, 0.16)
 		}
 		if (run.reserve > reserve) {
@@ -540,16 +535,16 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 		for (const drone of drones) {
 			if (drone.dive && drone.cue !== 'launch') {
 				drone.cue = 'launch'
-				dive(drone.position.distanceTo(run.player), side(drone.position))
+				dive(drone.position)
 			} else if (drone.attackIn <= 1 && !drone.cue) {
 				drone.cue = 'warning'
-				spool(drone.position.distanceTo(run.player), side(drone.position))
+				spool(drone.position)
 			}
 			if (!run.drones.includes(drone)) {
 				const distance = drone.position.distanceTo(run.player)
 				if (run.health < health && distance < 1) wound(drone.position)
 				explode(drone.position, drone.dive)
-				explosion(distance, side(drone.position))
+				explosion(drone.position)
 			}
 		}
 		react()
@@ -641,15 +636,8 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 		const threat = element('threat')
 		threat.hidden = true
 		let urgent = Infinity
-		let nearest = Infinity
-		let pan = 0
 		for (const drone of run.drones) {
 			const local = camera.worldToLocal(drone.position.clone())
-			const distance = local.length()
-			if (distance < nearest) {
-				nearest = distance
-				pan = local.x / Math.max(distance, 0.01)
-			}
 			const screen = locate(drone.position)
 			if (local.z < 0 && Math.abs(screen.x) <= 1 && Math.abs(screen.y) <= 1) {
 				targets.push({ x: 50 + screen.x * 50, y: 50 - screen.y * 50 })
@@ -685,7 +673,8 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 			threat.style.transform =
 				'translate(-50%,-50%) rotate(' + Math.atan2(local.x, -local.z) + 'rad)'
 		}
-		rotor(Math.min(1, 7 / nearest), pan, run.time)
+		hear(camera.position, camera.getWorldDirection(direction))
+		rotors(run.drones, run.time)
 		surroundings(run.health > 0, lowHealth(run))
 		markers.forEach(({ label, point: fixed }, i) => {
 			const drop = run.drops[i - 5]
@@ -756,7 +745,7 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 		if (!run.health) {
 			collapse += dt
 			advanceJump(run, dt)
-			rotor(0, 0, 0)
+			rotors([], 0)
 			if (collapse > 2.6) {
 				stop(false)
 				return
