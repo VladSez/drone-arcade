@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { bluedMetal, scanned, texture } from './materials.ts'
-import { box, cylinder, combine, line, ring } from './models.ts'
+import { box, cylinder, combine, ring } from './models.ts'
 
 const STEEL = bluedMetal(0x484f55, 0.355)
 const PARKERIZED = bluedMetal(0x35383b, 0.47)
@@ -19,12 +19,6 @@ const BRASS = new T.MeshStandardMaterial({
 	envMapIntensity: 1.55,
 	bumpMap: texture('/materials/bluing.png'),
 	bumpScale: 0.00007,
-})
-const LEATHER = new T.MeshStandardMaterial({
-	...scanned('fabric_leather_01'),
-	color: 0x878780,
-	roughness: 0.94,
-	normalScale: new T.Vector2(0.47, 0.47),
 })
 const RED = new T.MeshStandardMaterial({ color: 0x9b2116, roughness: 0.42 })
 const TRITIUM = new T.MeshBasicMaterial({ color: new T.Color(3, 0.55, 0.067) })
@@ -48,36 +42,54 @@ function shellStamp() {
 	return new T.MeshBasicMaterial({ map, alphaTest: 0.38, side: T.DoubleSide })
 }
 
+/** Local origin at the primer so the thumb can track the brass rim. */
+function makeShell() {
+	const shell = new T.Group()
+	cylinder(shell, RED, 0, -0.048, 0, 0.016, 0.081)
+	ring(shell, RED, 0, -0.088, 0, 0.0146, 0.0014).rotation.x = Math.PI / 2
+	for (let i = 0; i < 4; i++)
+		box(shell, RUBBER, 0, -0.0885, 0, 0.026, 0.0003, 0.00065).rotation.y =
+			(i * Math.PI) / 4
+	cylinder(shell, BRASS, 0, -0.01, 0, 0.0163, 0.02)
+	cylinder(shell, BRASS, 0, 0, 0, 0.0178, 0.0026, 48)
+	ring(shell, BRASS, 0, 0.001, 0, 0.0164, 0.00076).rotation.x = Math.PI / 2
+	ring(shell, RUBBER, 0, 0.001, 0, 0.0059, 0.00065).rotation.x = Math.PI / 2
+	cylinder(shell, ALLOY, 0, 0.0013, 0, 0.0054, 0.0006)
+	cylinder(shell, BRASS, 0, 0.0016, 0, 0.0037, 0.00045)
+	const ink = new T.Mesh(new T.PlaneGeometry(0.032, 0.032), shellStamp())
+	ink.rotation.x = -Math.PI / 2
+	ink.position.set(0, 0.0014, 0)
+	shell.add(ink)
+	combine(shell)
+	return shell
+}
+
 function sideSaddle(gun: T.Group) {
 	const shells: T.Group[] = []
-	const stamp = shellStamp()
+	const round = makeShell()
+	const webbing = RUBBER.clone()
+	webbing.side = T.DoubleSide
 	box(gun, PARKERIZED, -0.046, 0, -0.021, 0.014, 0.083, 0.237, 0.005)
 	for (let i = 0; i < 5; i++) {
-		const shell = new T.Group()
+		const shell = round.clone()
 		const z = 0.055 - i * 0.039
 		const y = 0.039 + 0.001 * Math.sin(i * 3)
 		const x = -0.067
-		cylinder(shell, RED, x, y - 0.048, z, 0.016, 0.081)
-		cylinder(shell, BRASS, x, y - 0.01, z, 0.0163, 0.02)
-		cylinder(shell, BRASS, x, y, z, 0.0178, 0.0026, 48)
-		ring(shell, BRASS, x, y + 0.001, z, 0.0164, 0.00076).rotation.x =
-			Math.PI / 2
-		ring(shell, RUBBER, x, y + 0.001, z, 0.0059, 0.00065).rotation.x =
-			Math.PI / 2
-		cylinder(shell, ALLOY, x, y + 0.0013, z, 0.0054, 0.0006)
-		cylinder(shell, BRASS, x, y + 0.0016, z, 0.0037, 0.00045)
-		const ink = new T.Mesh(new T.PlaneGeometry(0.032, 0.032), stamp)
-		ink.rotation.order = 'YXZ'
-		ink.rotation.set(-Math.PI / 2, 0.67 * i, 0)
-		ink.position.set(x, y + 0.0014, z)
-		shell.add(ink)
-		combine(shell)
+		shell.position.set(x, y, z)
+		shell.rotation.y = 0.67 * i
 		shells.push(shell)
 		gun.add(shell)
+		const loop = new T.Mesh(
+			new T.CylinderGeometry(0.019, 0.019, 0.032, 32, 1, true),
+			webbing,
+		)
+		loop.position.set(x, y - 0.054, z)
+		gun.add(loop)
 		for (let j = 0; j < 4; j++)
-			cylinder(gun, RUBBER, x, y - 0.044 - j * 0.006, z, 0.019, 0.0058)
+			ring(gun, RUBBER, x, y - 0.044 - j * 0.006, z, 0.019, 0.0006).rotation.x =
+				Math.PI / 2
 		for (const h of [-0.038, -0.07])
-			ring(gun, PARKERIZED, x, y + h, z, 0.018, 0.0015).rotation.x = Math.PI / 2
+			ring(gun, PARKERIZED, x, y + h, z, 0.0185, 0.001).rotation.x = Math.PI / 2
 	}
 	for (const z of [-0.128, 0.09]) {
 		cylinder(gun, PARKERIZED, -0.059, 0, z, 0.011, 0.021).rotation.z =
@@ -138,119 +150,33 @@ function sights(gun: T.Group) {
 	cylinder(gun, TRITIUM, 0, 0.092, -0.72, 0.004, 0.043).rotation.x = Math.PI / 2
 }
 
-function pad(
-	parent: T.Group,
-	material: T.Material,
-	x: number,
-	y: number,
-	z: number,
-	w: number,
-	h: number,
-	d: number,
-) {
-	const mesh = new T.Mesh(new T.SphereGeometry(1, 20, 14), material)
-	mesh.scale.set(w, h, d)
-	mesh.position.set(x, y, z)
-	parent.add(mesh)
-	return mesh
-}
+function receiver(gun: T.Group) {
+	// Leave the underside open between the rails for the hinged carrier.
+	box(gun, STEEL, 0, 0.028, 0, 0.088, 0.049, 0.33, 0.009)
+	for (const side of [-1, 1]) {
+		box(gun, STEEL, side * 0.033, -0.024, 0, 0.022, 0.065, 0.33, 0.006)
+		box(gun, ALLOY, side * 0.024, -0.053, -0.047, 0.004, 0.006, 0.18, 0.002)
+		cylinder(gun, PARKERIZED, side * 0.032, -0.056, 0.083, 0.006, 0.003, 8)
+	}
+	box(gun, STEEL, 0, -0.025, 0.106, 0.058, 0.062, 0.118, 0.005)
+	box(gun, STEEL, 0, -0.025, -0.152, 0.058, 0.062, 0.026, 0.004)
+	box(gun, RUBBER, 0, 0.002, -0.047, 0.046, 0.005, 0.196)
+	ring(gun, ALLOY, 0, -0.032, -0.138, 0.019, 0.0016)
+	cylinder(gun, RUBBER, 0, -0.032, -0.138, 0.018, 0.003).rotation.x =
+		Math.PI / 2
 
-function supportHand(pump: T.Group) {
-	const cloth = new T.MeshStandardMaterial({
-		...scanned('fabric_leather_01', 2, 2),
-		color: 0x958c69,
-		roughness: 1,
-		normalScale: new T.Vector2(0.6, 0.6),
-	})
-	const thread = new T.MeshStandardMaterial({ color: 0x8c7854, roughness: 1 })
-	const sleeve = new T.Group()
-	sleeve.position.set(-0.092, -0.119, -0.325)
-	sleeve.rotation.set(-0.82, -0.68, -0.08, 'YXZ')
-	const profile = []
-	for (let i = 0; i <= 52; i++) {
-		const radius =
-			0.068 +
-			0.0005 * i +
-			0.002 * Math.sin(i * 1.037) +
-			0.004 * Math.sin(i * 0.72)
-		profile.push(new T.Vector2(radius, -i * 0.008))
-	}
-	const clothShape = new T.LatheGeometry(profile, 32)
-	const vertex = clothShape.attributes.position
-	for (let i = 0; i < vertex.count; i++) {
-		const a = Math.atan2(vertex.getZ(i), vertex.getX(i))
-		const t = vertex.getY(i)
-		const fold =
-			1 + 0.07 * Math.sin(a * 6 + t * 23) + 0.053 * Math.cos(a * 4 - t * 36)
-		vertex.setX(i, vertex.getX(i) * fold)
-		vertex.setZ(i, vertex.getZ(i) * fold)
-		const offset =
-			Math.sin(a * 3 + t * 11) * 0.013 + Math.cos(a * 2 - t * 12) * 0.009
-		vertex.setY(i, vertex.getY(i) + offset)
-	}
-	clothShape.computeVertexNormals()
-	sleeve.add(new T.Mesh(clothShape, cloth))
-	cylinder(sleeve, LEATHER, 0, -0.012, 0, 0.066, 0.059)
-	for (const y of [0.014, -0.032])
-		ring(sleeve, RUBBER, 0, y, 0, 0.066, 0.003).rotation.x = Math.PI / 2
-	box(
-		sleeve,
-		RUBBER,
-		-0.041,
-		-0.015,
-		0.046,
-		0.058,
-		0.046,
-		0.017,
-		0.007,
-	).rotation.y = -0.63
-	combine(sleeve)
-	pump.add(sleeve)
-	pad(pump, LEATHER, -0.05, -0.083, -0.39, 0.068, 0.064, 0.101).rotation.x =
-		0.47
-	pad(pump, LEATHER, -0.061, -0.045, -0.424, 0.043, 0.052, 0.09).rotation.x =
-		0.56
-	pad(pump, LEATHER, -0.064, -0.004, -0.474, 0.031, 0.028, 0.057).rotation.x =
-		0.14
-	pad(pump, RUBBER, -0.066, 0.015, -0.473, 0.024, 0.011, 0.044).rotation.x =
-		0.14
-	line(
-		pump,
-		RUBBER,
-		[
-			[-0.093, -0.012, -0.503],
-			[-0.094, -0.008, -0.46],
-			[-0.099, -0.041, -0.408],
-			[-0.113, -0.08, -0.39],
-		],
-		0.002,
-	)
-	for (let j = 0; j < 12; j++) {
-		const z = -0.49 + j * 0.008
-		const y = -0.012 - Math.max(0, j - 4) * 0.006
-		box(
-			pump,
-			thread,
-			-0.093 - 0.00065 * j,
-			y,
-			z,
-			0.002,
-			0.0016,
-			0.0045,
-			0.0006,
-		).rotation.x = 0.45
-	}
-	for (let i = 0; i < 4; i++) {
-		const z = -0.468 + i * 0.034
-		pad(pump, LEATHER, 0.006, -0.089, z, 0.069, 0.024, 0.021)
-		pad(pump, LEATHER, 0.055, -0.064, z, 0.024, 0.041, 0.019).rotation.z = -0.1
-		pad(pump, RUBBER, 0.061, -0.046, z, 0.018, 0.024, 0.017)
-	}
+	const carrier = new T.Group()
+	carrier.position.set(0, -0.047, 0.044)
+	box(carrier, ALLOY, 0, 0, -0.082, 0.037, 0.005, 0.164, 0.002)
+	box(carrier, PARKERIZED, 0, -0.002, -0.085, 0.013, 0.002, 0.119, 0.001)
+	combine(carrier)
+	gun.add(carrier)
+	return carrier
 }
 
 export function makeShotgun() {
 	const gun = new T.Group()
-	box(gun, STEEL, 0, -0.002, 0, 0.088, 0.109, 0.33, 0.016)
+	const carrier = receiver(gun)
 	box(gun, RUBBER, 0, -0.02, 0.246, 0.078, 0.115, 0.214, 0.024)
 	box(gun, PARKERIZED, 0, 0.015, 0.15, 0.084, 0.07, 0.059, 0.013)
 	box(gun, STEEL, 0, 0.049, 0.153, 0.028, 0.012, 0.044, 0.004)
@@ -302,7 +228,6 @@ export function makeShotgun() {
 			0.005,
 			0.002,
 		)
-	supportHand(pump)
 	combine(gun)
 	combine(pump)
 	gun.add(pump)
@@ -311,5 +236,5 @@ export function makeShotgun() {
 	cylinder(hull, BRASS, 0, -0.035, 0, 0.016, 0.018)
 	cylinder(hull, RUBBER, 0, 0.038, 0, 0.013, 0.001)
 	combine(hull)
-	return { gun, pump, shells, hull }
+	return { gun, pump, shells, hull, carrier }
 }
