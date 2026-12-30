@@ -1,12 +1,6 @@
 import { MathUtils, Ray, Sphere, Vector3 } from 'three'
-import {
-	LANDINGS,
-	distanceToCover,
-	heading,
-	openGround,
-	slide,
-} from './arena.ts'
-import type { Run } from './simulation.ts'
+import { LANDINGS, coverHit, heading, openGround, slide } from './arena.ts'
+import type { Drone, Run } from './simulation.ts'
 
 const DROP_HEIGHT = 7.4
 export const MUZZLE_HEIGHT = 1.42
@@ -14,7 +8,14 @@ const LOCK_TIME = 0.27
 export const AIM_TIME = 1.15
 export const HOUND_HEALTH = 4
 export const SENTINEL_HEALTH = 28
-const WRECK_TIME = 14
+/** Size of a sentinel against the original model, for its looks and hit volumes.
+ * It fires from the hip, so the same crates still stop its rounds.
+ */
+export const SENTINEL_SCALE = 1.2
+/** Size of a hound against the original model, for its looks and hit volumes. */
+export const HOUND_SCALE = 1.3
+/** The jaws sit further forward on a bigger hound, so it bites from further away. */
+const BITE_REACH = 0.2 + 0.58 * HOUND_SCALE
 const HOUND_SPEED = 5.3
 const LEAP_TIME = 0.5
 /** Feet this high clear a leaping hound's jaws. */
@@ -26,7 +27,23 @@ const PACING = {
 	Veteran: { rate: 1.16, bite: 30, round: 16 },
 } as const
 
+export type Zone =
+	| 'head'
+	| 'chest'
+	| 'leftHand'
+	| 'rightHand'
+	| 'leftArm'
+	| 'rightArm'
+	| 'leftLeg'
+	| 'rightLeg'
+	| 'leftRear'
+	| 'rightRear'
+export type Impact = { point: Vector3; direction: Vector3 }
+
 type Body = {
+	broken: Set<Zone>
+	velocity: Vector3
+	impact?: Impact & { zone: Zone }
 	/** Contact point on the floor. */
 	position: Vector3
 	yaw: number
@@ -52,12 +69,16 @@ export type Sentinel = Body & {
 	state: 'drop' | 'land' | 'walk' | 'aim' | 'burst' | 'stagger' | 'dead'
 	aim: Vector3
 	rounds: number
+	barrel?: Vector3
+	/** World-space volumes from the most recently displayed pose. */
+	targets?: { center: Vector3; radius: number; zone: Zone; damage: number }[]
 }
 export type Robot = Hound | Sentinel
 export type RobotEvent = {
 	type: 'land' | 'step' | 'crouch' | 'leap' | 'bite' | 'aim' | 'shot' | 'down'
 	robot: Robot
 	/** Where a round stopped, and whether it stopped in the player. */
+	from?: Vector3
 	end?: Vector3
 	hit?: boolean
 }
@@ -91,6 +112,8 @@ export function drop(run: Run, kind: Robot['kind'], index: number) {
 		return score(a) - score(b)
 	})
 	const body = {
+		broken: new Set<Zone>(),
+		velocity: new Vector3(),
 		position: spot.clone().setY(DROP_HEIGHT + index * 1.6),
 		yaw: Math.atan2(run.player.x - spot.x, run.player.z - spot.z),
 		travel: index * 0.4,
@@ -149,6 +172,15 @@ export function stretch(speed: number) {
 	return 1 + 0.5 * MathUtils.clamp((speed - HOUND_SPEED) / 3.2, 0, 1)
 }
 
+export function limping(robot: Robot) {
+	return (
+		robot.broken.has('leftLeg') ||
+		robot.broken.has('rightLeg') ||
+		robot.broken.has('leftRear') ||
+		robot.broken.has('rightRear')
+	)
+}
+
 function walk(
 	run: Run,
 	robot: Robot,
@@ -158,22 +190,25 @@ function walk(
 	z: number,
 ) {
 	const before = robot.position.clone()
+	if (limping(robot)) speed *= 0.54
 	robot.speed = MathUtils.damp(robot.speed, speed, 7, dt)
 	slide(robot.position, x * robot.speed * dt, z * robot.speed * dt)
+	const scale = robot.kind === 'hound' ? HOUND_SCALE : SENTINEL_SCALE
+	const space = 0.9 * scale
 	for (const other of robots(run)) {
 		if (other === robot) continue
 		const gap = offset
 			.subVectors(robot.position, other.position)
 			.setY(0)
 			.length()
-		if (gap < 0.9 && gap > 0.001)
+		if (gap < space && gap > 0.001)
 			slide(
 				robot.position,
-				(offset.x / gap) * (0.9 - gap) * 4 * dt,
-				(offset.z / gap) * (0.9 - gap) * 4 * dt,
+				(offset.x / gap) * (space - gap) * 4 * dt,
+				(offset.z / gap) * (space - gap) * 4 * dt,
 			)
 	}
-	const stride = robot.kind === 'hound' ? 0.55 : 0.74
+	const stride = (robot.kind === 'hound' ? 0.55 : 0.74) * scale
 	const previous = Math.floor(robot.travel / stride)
 	const longer = robot.kind === 'hound' ? stretch(robot.speed) : 1
 	robot.travel += robot.position.distanceTo(before) / longer
@@ -231,7 +266,7 @@ function advanceHound(run: Run, hound: Hound, dt: number) {
 				step.copy(flank)
 		}
 		turn(hound, step, dt * 9)
-		// Nobody outruns a hound: it gallops just faster than its target flees.
+		// An undamaged hound can outrun a sprinting player.
 		const flight = escaping(run, towards, open)
 		const speed = Math.max(HOUND_SPEED * rate, flight + 2.2 * rate)
 		walk(run, hound, speed, dt, step.x, step.z)
@@ -239,7 +274,11 @@ function advanceHound(run: Run, hound: Hound, dt: number) {
 		const busy = run.hounds.some(
 			(other) => other.state === 'crouch' || other.state === 'leap',
 		)
-		if (open && distance < 3.7 - flight * 0.17 && !busy) {
+		if (
+			open &&
+			distance < (limping(hound) ? 2.45 : 3.7) - flight * 0.17 &&
+			!busy
+		) {
 			enter(hound, 'crouch')
 			emit(run, { type: 'crouch', robot: hound })
 		}
@@ -260,7 +299,7 @@ function advanceHound(run: Run, hound: Hound, dt: number) {
 			.addScaledVector(run.velocity, 0.12)
 			.setY(0)
 			.normalize()
-			.multiplyScalar(9.2 + flight * 0.5)
+			.multiplyScalar(limping(hound) ? 6 : 9.2 + flight * 0.5)
 		hound.yaw = Math.atan2(hound.leap.x, hound.leap.z)
 		hound.bitten = false
 		enter(hound, 'leap')
@@ -270,7 +309,7 @@ function advanceHound(run: Run, hound: Hound, dt: number) {
 	const t = Math.min(1, hound.timer / LEAP_TIME)
 	slide(hound.position, hound.leap.x * dt, hound.leap.z * dt)
 	hound.position.y = 4 * 0.62 * t * (1 - t)
-	if (!hound.bitten && distance < 0.78 && run.lift < BITE_HEIGHT) {
+	if (!hound.bitten && distance < BITE_REACH && run.lift < BITE_HEIGHT) {
 		hound.bitten = true
 		hound.leap.multiplyScalar(0.25)
 		hurt(run, bite, 'hound')
@@ -283,11 +322,13 @@ function advanceHound(run: Run, hound: Hound, dt: number) {
 	}
 }
 
-/** Match the rifle position in the model, held to the right of the spine. */
-export function muzzle(sentinel: Sentinel) {
+type Stance = Pick<Sentinel, 'position' | 'yaw' | 'broken' | 'barrel'>
+
+/** Estimate the raised rifle position before the aiming pose is available. */
+export function muzzle(sentinel: Stance) {
 	const { position, yaw } = sentinel
-	const forward = 0.62
-	const right = 0.11
+	const forward = 0.92
+	const right = disarmed(sentinel, 'right') ? -0.12 : 0.12
 	return new Vector3(
 		position.x + Math.sin(yaw) * forward - Math.cos(yaw) * right,
 		position.y + MUZZLE_HEIGHT,
@@ -299,29 +340,118 @@ function chest(run: Run) {
 	return run.player.clone().setY(run.player.y - 0.38)
 }
 
-function clearShot(run: Run, sentinel: Sentinel) {
-	const origin = muzzle(sentinel)
-	const direction = chest(run).sub(origin)
-	const distance = direction.length()
-	return distanceToCover(new Ray(origin, direction.normalize())) > distance
+/** Both weapons stop at the nearest piece of scenery, wreckage or machine. */
+export function shotHit(run: Run, ray: Ray, shooter?: Sentinel) {
+	let { distance, box, piece } = coverHit(ray, run)
+	let hit: Drone | undefined
+	const point = new Vector3()
+	for (const drone of run.drones) {
+		ray.closestPointToPoint(drone.position, point)
+		const range = point.distanceTo(ray.origin)
+		if (range >= distance || range < 0.01) continue
+		const delta = point.sub(drone.position).divideScalar(drone.size)
+		if (delta.x ** 2 + delta.z ** 2 + (delta.y * 1.72) ** 2 > 1.15) continue
+		distance = range
+		hit = drone
+	}
+	let robot: Robot | undefined
+	let damage = 0
+	let zone: Zone = 'chest'
+	for (const target of robots(run)) {
+		if (target === shooter) continue
+		const contact = strike(target, ray)
+		if (contact.distance >= distance) continue
+		distance = contact.distance
+		damage = contact.damage
+		zone = contact.zone
+		robot = target
+		hit = undefined
+	}
+	if (hit || robot) {
+		box = undefined
+		piece = undefined
+	}
+	return { distance, box, piece, robot, damage, zone, drone: hit }
 }
 
-/** Stop the laser and each round at the player, a crate or the wall. */
-export function trace(run: Run, sentinel: Sentinel, sweep = 0) {
-	const origin = muzzle(sentinel)
-	const direction = sentinel.aim.clone().sub(origin).normalize()
+/** Trace the stock-to-muzzle segment first. The barrel can extend beyond
+ * a corner, or start inside a box when the sentinel is pressed against it.
+ */
+function riflePath(
+	run: Run,
+	sentinel: Sentinel,
+	target: Vector3,
+	sweep = 0,
+	stance: Stance = sentinel,
+) {
+	const stock = stance.position.clone()
+	stock.y += MUZZLE_HEIGHT
+	const tip = stance.barrel ?? muzzle(stance)
+	const barrel = tip.clone().sub(stock)
+	const length = barrel.length()
+	const bore = new Ray(stock, barrel.normalize())
+	const obstruction = shotHit(run, bore, sentinel)
+	if (obstruction.distance <= length)
+		return { ray: bore, ...obstruction, blocked: true }
+
+	const direction = target.clone().sub(tip).normalize()
 	direction
 		.add(new Vector3(-direction.z, 0, direction.x).multiplyScalar(sweep))
 		.normalize()
-	const ray = new Ray(origin, direction)
-	const reach = distanceToCover(ray)
+	const ray = new Ray(tip, direction)
+	return { ray, ...shotHit(run, ray, sentinel), blocked: false }
+}
+
+function clearShot(run: Run, sentinel: Sentinel, stance?: Stance) {
+	const target = chest(run)
+	const { ray, blocked, distance } = riflePath(run, sentinel, target, 0, stance)
+	return !blocked && distance > ray.origin.distanceTo(target)
+}
+
+/** Whether a walking sentinel could fire from here, or from a short step back.
+ * It is judged as if already facing the player. Using the current yaw makes the
+ * answer change with every turn, which traps the sentinel beside crates. The
+ * space on both sides of the rifle allows for sway once it is raised.
+ */
+function roomToFire(
+	run: Run,
+	sentinel: Sentinel,
+	towards: Vector3,
+	retreat?: Vector3,
+) {
+	const { broken } = sentinel
+	const position = sentinel.position.clone()
+	if (retreat) position.addScaledVector(retreat, -0.3)
+	const yaw = Math.atan2(towards.x, towards.z)
+	return [-0.08, 0.08].every((sway) =>
+		clearShot(run, sentinel, { position, yaw: yaw + sway, broken }),
+	)
+}
+
+/** The laser, tracer and damage calculation all use this exact clipped segment. */
+export function trace(run: Run, sentinel: Sentinel, sweep = 0) {
+	const {
+		ray,
+		distance: reach,
+		box,
+		piece,
+		blocked,
+	} = riflePath(run, sentinel, sentinel.aim, sweep)
+	const { origin, direction } = ray
 	const feet = run.player.clone().setY(0.25 + run.lift)
 	const head = run.player.clone().setY(1.72 + run.lift)
 	const point = new Vector3()
 	const miss = ray.distanceSqToSegment(feet, head, point)
 	const distance = point.distanceTo(origin)
-	const hit = miss < 0.34 ** 2 && distance < reach
-	return { end: ray.at(hit ? distance : reach, new Vector3()), hit }
+	const hit = !blocked && miss < 0.34 ** 2 && distance < reach
+	return {
+		from: origin,
+		end: ray.at(hit ? distance : reach, new Vector3()),
+		piece: hit ? undefined : piece,
+		hit,
+		box: hit ? undefined : box,
+		direction,
+	}
 }
 
 function advanceSentinel(run: Run, sentinel: Sentinel, dt: number) {
@@ -344,9 +474,12 @@ function advanceSentinel(run: Run, sentinel: Sentinel, dt: number) {
 	}
 	if (state === 'walk') {
 		heading(sentinel.position, run.player, step)
-		const clear = clearShot(run, sentinel)
-		// Hold a useful firing distance, and give ground when crowded.
-		const pace = !clear || distance > 6 ? 1.75 : distance < 3 ? -0.9 : 0
+		const clear = roomToFire(run, sentinel, towards)
+		// Hold a useful firing distance, and give ground when crowded, unless
+		// backing away would put a crate in front of the rifle.
+		let pace = !clear || distance > 6 ? 1.75 : 0
+		if (clear && distance < 3 && roomToFire(run, sentinel, towards, step))
+			pace = -0.9
 		const facing = turn(sentinel, clear ? towards : step, dt * 3.4 * rate)
 		if (facing < 1) walk(run, sentinel, pace * rate, dt, step.x, step.z)
 		if (
@@ -382,11 +515,21 @@ function advanceSentinel(run: Run, sentinel: Sentinel, dt: number) {
 		enter(sentinel, 'burst')
 	}
 	const next = sentinel.rounds * 0.125
-	if (sentinel.rounds < 3 && sentinel.timer >= next) {
-		const { end, hit } = trace(run, sentinel, (sentinel.rounds - 1) * 0.012)
+	const oneHanded = disarmed(sentinel, 'left') || disarmed(sentinel, 'right')
+	if (sentinel.rounds < (oneHanded ? 1 : 3) && sentinel.timer >= next) {
+		const { from, end, hit, box, piece, direction } = trace(
+			run,
+			sentinel,
+			oneHanded ? 0 : (sentinel.rounds - 1) * 0.012,
+		)
+		if (piece) run.debris.strikePiece(piece, { point: end, direction }, 1)
+		if (box) {
+			run.boxes.delete(box)
+			run.smashed.set(box, { point: end, direction })
+		}
 		sentinel.rounds++
 		if (hit) hurt(run, round, 'sentinel')
-		emit(run, { type: 'shot', robot: sentinel, end, hit })
+		emit(run, { type: 'shot', robot: sentinel, from, end, hit })
 	}
 	if (sentinel.timer > 0.62) enter(sentinel, 'walk')
 }
@@ -399,66 +542,137 @@ export function laser(run: Run, sentinel: Sentinel) {
 }
 
 export function advanceRobots(run: Run, dt: number) {
-	for (const hound of run.hounds) advanceHound(run, hound, dt)
-	for (const sentinel of run.sentinels) advanceSentinel(run, sentinel, dt)
-	for (const wreck of run.wrecks) {
-		wreck.timer += dt
-		wreck.fall += 9.81 * dt
-		wreck.position.y = Math.max(0, wreck.position.y - wreck.fall * dt)
+	for (const robot of robots(run)) {
+		robot.velocity.copy(robot.position)
+		if (robot.kind === 'hound') advanceHound(run, robot, dt)
+		else advanceSentinel(run, robot, dt)
+		robot.velocity.subVectors(robot.position, robot.velocity).divideScalar(dt)
 	}
-	run.wrecks = run.wrecks.filter((wreck) => wreck.timer < WRECK_TIME)
 }
 
-const SHAPES: Record<
-	Robot['kind'],
-	[number, number, number, number, number][]
-> = {
-	// right, up, forward, radius, damage
+// Local X (the model faces +Z), height, forward, radius, damage, part.
+type Shape = [number, number, number, number, number, Zone]
+const SHAPES: Record<Robot['kind'], Shape[]> = {
 	sentinel: [
-		[0, 1.74, 0.02, 0.17, 2.6],
-		[0, 1.36, 0, 0.27, 1],
-		[0, 1.08, 0, 0.18, 1],
-		[0, 0.92, 0, 0.21, 1],
-		[-0.13, 0.52, 0.03, 0.15, 0.7],
-		[0.13, 0.52, 0.03, 0.15, 0.7],
+		[0, 1.74, 0.02, 0.17, 2.6, 'head'],
+		[0, 1.36, 0, 0.255, 1, 'chest'],
+		[0, 1.08, 0, 0.18, 1, 'chest'],
+		[0, 0.92, 0, 0.21, 1, 'chest'],
 	],
 	hound: [
-		[0, 0.55, 0.27, 0.24, 1],
-		[0, 0.55, -0.05, 0.24, 1],
-		[0, 0.53, -0.32, 0.22, 1],
-		[0, 0.66, 0.58, 0.18, 1.6],
-		[0, 0.24, 0.28, 0.16, 0.6],
-		[0, 0.24, -0.3, 0.16, 0.6],
+		[0, 0.55, 0.27, 0.22, 1, 'chest'],
+		[0, 0.55, -0.05, 0.22, 1, 'chest'],
+		[0, 0.53, -0.32, 0.21, 1, 'chest'],
+		[0, 0.66, 0.58, 0.18, 1.6, 'head'],
 	],
+}
+for (const side of [-1, 1]) {
+	const hand = side > 0 ? 'leftHand' : 'rightHand'
+	const arm = side > 0 ? 'leftArm' : 'rightArm'
+	const leg = side > 0 ? 'leftLeg' : 'rightLeg'
+	const rear = side > 0 ? 'leftRear' : 'rightRear'
+	SHAPES.sentinel.push(
+		[
+			side * 0.14,
+			side > 0 ? 1.01 : 1.13,
+			side > 0 ? 0.385 : 0.2,
+			0.075,
+			0.8,
+			hand,
+		],
+		[side * 0.29, 1.44, 0, 0.115, 0.8, arm],
+		[side * 0.29, 1.26, 0.06, 0.112, 0.8, arm],
+	)
+	for (const y of [0.14, 0.33, 0.52, 0.71])
+		SHAPES.sentinel.push([side * 0.15, y, 0.03, 0.13, 0.7, leg])
+	for (const y of [0.12, 0.29])
+		SHAPES.hound.push(
+			[side * 0.19, y, 0.3, 0.11, 0.6, leg],
+			[side * 0.19, y, -0.3, 0.11, 0.6, rear],
+		)
 }
 const sphere = new Sphere()
 const contact = new Vector3()
 
-/** Find the closest part of a robot along a pellet's path. */
-export function strike(robot: Robot, ray: Ray) {
+function disarmed(robot: Pick<Sentinel, 'broken'>, side: 'left' | 'right') {
+	return robot.broken.has(`${side}Arm`) || robot.broken.has(`${side}Hand`)
+}
+
+function missing(robot: Robot, zone: Zone) {
+	if (zone === 'head' || zone === 'chest') return false
+	if (robot.kind === 'hound') return robot.broken.has(zone)
+	if (zone === 'leftHand') return disarmed(robot, 'left')
+	if (zone === 'rightHand') return disarmed(robot, 'right')
+	return (zone === 'leftArm' || zone === 'rightArm') && robot.broken.has(zone)
+}
+
+/** The model supplies the live pose. Headless runs use the standing pose. */
+export function strike(
+	robot: Robot,
+	ray: Ray,
+): { distance: number; damage: number; zone: Zone } {
 	let distance = Infinity
 	let damage = 0
-	const sin = Math.sin(robot.yaw)
-	const cos = Math.cos(robot.yaw)
-	for (const [x, y, z, radius, value] of SHAPES[robot.kind]) {
-		sphere.center.set(
-			robot.position.x + sin * z - cos * x,
-			robot.position.y + y,
-			robot.position.z + cos * z + sin * x,
-		)
+	let zone: Zone = 'chest'
+	function check(radius: number, value: number, part: Zone) {
+		if (missing(robot, part)) return
 		sphere.radius = radius
-		if (!ray.intersectSphere(sphere, contact)) continue
+		if (!ray.intersectSphere(sphere, contact)) return
 		const range = contact.distanceTo(ray.origin)
-		if (range >= distance) continue
+		if (range >= distance) return
 		distance = range
 		damage = value
+		zone = part
 	}
-	return { distance, damage }
+	if (robot.kind === 'sentinel' && robot.targets) {
+		for (const target of robot.targets) {
+			sphere.center.copy(target.center)
+			check(target.radius, target.damage, target.zone)
+		}
+	} else {
+		const scale = robot.kind === 'hound' ? HOUND_SCALE : SENTINEL_SCALE
+		const sin = Math.sin(robot.yaw) * scale
+		const cos = Math.cos(robot.yaw) * scale
+		for (const [x, y, z, radius, value, part] of SHAPES[robot.kind]) {
+			sphere.center.set(
+				robot.position.x + sin * z + cos * x,
+				robot.position.y + y * scale,
+				robot.position.z + cos * z - sin * x,
+			)
+			check(radius * scale, value, part)
+		}
+	}
+	return { distance, damage, zone }
 }
 
 /** Apply one shell's combined damage. Returns true when it destroys the robot. */
-export function damageRobot(run: Run, robot: Robot, amount: number) {
+export function damageRobot(
+	run: Run,
+	robot: Robot,
+	amount: number,
+	impact?: Impact & { zone: Zone },
+	focusedDamage = amount,
+) {
+	robot.impact = impact
 	robot.health -= amount
+	if (impact && focusedDamage >= 1.2) {
+		const { zone } = impact
+		const repeated = robot.broken.has(zone)
+		robot.broken.add(zone)
+		if (robot.kind === 'sentinel') {
+			// A light hit strips the guard. Concentrated fire or a second hit
+			// takes out the load-bearing joint and the machine collapses.
+			const leg = zone === 'leftLeg' || zone === 'rightLeg'
+			const lostLeg = leg && (focusedDamage >= 7.5 || repeated)
+			const lostHead = zone === 'head' && (focusedDamage >= 5 || repeated)
+			if (
+				lostLeg ||
+				lostHead ||
+				(disarmed(robot, 'left') && disarmed(robot, 'right'))
+			)
+				robot.health = 0
+		}
+	}
 	if (robot.health > 0) {
 		// A solid hit breaks the aim, so returning fire is a defence.
 		if (
@@ -473,12 +687,11 @@ export function damageRobot(run: Run, robot: Robot, amount: number) {
 	run.hounds = run.hounds.filter((other) => other !== robot)
 	run.sentinels = run.sentinels.filter((other) => other !== robot)
 	enter(robot, 'dead')
-	robot.fall = 0
 	run.wrecks.push(robot)
 	const same = run.wrecks.filter((wreck) => wreck.kind === robot.kind)
 	if (same.length > 2) run.wrecks.splice(run.wrecks.indexOf(same[0]), 1)
 	if (robot.kind === 'sentinel') {
-		// It topples backwards, so throw the shells clear to one side.
+		// Keep the pickup clear of the falling machine.
 		const position = robot.position.clone().setY(0)
 		slide(position, Math.cos(robot.yaw) * 0.75, -Math.sin(robot.yaw) * 0.75)
 		run.drops.push({ position, shells: 4 })

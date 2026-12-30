@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { Vector3 } from 'three'
+import { Ray, Vector3 } from 'three'
 import {
 	CACHE,
 	EXIT,
@@ -19,8 +19,22 @@ import {
 	update,
 	type Run,
 } from '../src/simulation.ts'
-import { LANDINGS, OBSTACLES, heading, openGround } from '../src/arena.ts'
-import { drop, muzzle, trace, type Robot } from '../src/ground.ts'
+import {
+	LANDINGS,
+	OBSTACLES,
+	SHIPPING_BOXES,
+	heading,
+	openGround,
+} from '../src/arena.ts'
+import {
+	HOUND_SCALE,
+	SENTINEL_SCALE,
+	drop,
+	muzzle,
+	strike,
+	trace,
+	type Robot,
+} from '../src/ground.ts'
 import { BARREL, bend, widen } from '../src/lens.ts'
 import { playthrough } from './player.ts'
 
@@ -326,6 +340,10 @@ function place(run: Run, kind: Robot['kind'], x: number, z: number) {
 	robot.yaw = Math.atan2(run.player.x - x, run.player.z - z)
 	return robot
 }
+/** A point on a sentinel facing the player, in the model's own units. */
+function partOf(robot: Robot, x: number, y: number, z = 0) {
+	return new Vector3(x, y, z).multiplyScalar(SENTINEL_SCALE).add(robot.position)
+}
 function shootAt(run: Run, robot: Robot, height: number) {
 	const target = robot.position.clone().setY(height)
 	return fire(run, target.sub(run.player).normalize(), true)
@@ -403,7 +421,7 @@ test('a hound bites a still player, misses a sidestep and dies to one shell', ()
 
 	const shot = arena()
 	const target = place(shot, 'hound', 0, 3)
-	shootAt(shot, target, 0.55)
+	shootAt(shot, target, 0.55 * HOUND_SCALE)
 	assert.equal(shot.hounds.length, 0)
 	assert.equal(shot.kills, 1)
 	assert.equal(shot.downed.hound, 1)
@@ -496,7 +514,7 @@ test('a sentinel takes three body shots or one close headshot and drops shells',
 	const sentinel = place(body, 'sentinel', 0, 5)
 	for (let i = 0; i < 3; i++) {
 		assert.equal(body.kills, 0)
-		shootAt(body, sentinel, 1.3)
+		shootAt(body, sentinel, 1.3 * SENTINEL_SCALE)
 		body.cooldown = 0
 	}
 	assert.equal(body.kills, 1)
@@ -507,7 +525,7 @@ test('a sentinel takes three body shots or one close headshot and drops shells',
 	assert.equal(body.reserve, reserve + 4)
 
 	const head = arena()
-	shootAt(head, place(head, 'sentinel', 0, 6.5), 1.74)
+	shootAt(head, place(head, 'sentinel', 0, 6.5), 1.74 * SENTINEL_SCALE)
 	assert.equal(head.kills, 1)
 })
 
@@ -543,7 +561,7 @@ test('the laser warns first, a late sidestep dodges and a solid hit interrupts',
 	const stagger = arena()
 	const target = place(stagger, 'sentinel', 0, 5)
 	while (target.state !== 'aim') update(stagger, 0.01)
-	shootAt(stagger, target, 1.3)
+	shootAt(stagger, target, 1.3 * SENTINEL_SCALE)
 	assert.equal(target.state, 'stagger')
 })
 
@@ -555,8 +573,39 @@ test('a low crate blocks rifle rounds while the player can still see the head', 
 	sentinel.aim.copy(run.player).setY(1.28)
 	assert.ok(!openGround(muzzle(sentinel), run.player))
 	assert.equal(trace(run, sentinel).hit, false)
-	const impacts = shootAt(run, sentinel, 1.76)
+	const impacts = shootAt(run, sentinel, 1.76 * SENTINEL_SCALE)
 	assert.ok(impacts?.some((impact) => impact.robot === sentinel))
+})
+
+test('a sentinel beside a crate keeps moving or firing', () => {
+	// Player and starting position. Each pair used to trap it beside a crate.
+	for (const [x, z, fromX, fromZ] of [
+		[-10, -10, 0, -15],
+		[-7, 10, 0, -15],
+		[-3, 0, 0, -15],
+		[4, -12, 0, -15],
+		[7, -4, 0, -15],
+		[11, 15, 0, -15],
+		[-11, 6, -3.4, -7],
+	]) {
+		const run = arena()
+		run.player.set(x, 1.66, z)
+		const sentinel = place(run, 'sentinel', fromX, fromZ)
+		const last = sentinel.position.clone()
+		let idle = 0
+		for (let t = 0; t < 30; t += 0.02) {
+			run.health = 100
+			update(run, 0.02)
+			idle += 0.02
+			const fired = run.events.some(({ type }) => type === 'shot')
+			run.events.length = 0
+			if (fired || last.distanceTo(sentinel.position) > 0.5) {
+				last.copy(sentinel.position)
+				idle = 0
+			}
+			assert.ok(idle < 4, `stuck with the player at ${x}, ${z}`)
+		}
+	}
 })
 
 test('the bodycam lens keeps the aim true and can be undone', () => {
@@ -585,4 +634,179 @@ test('the bodycam lens keeps the aim true and can be undone', () => {
 	const half = (fov: number) => Math.tan((fov * Math.PI) / 360)
 	const zoom = 1 + BARREL * 2
 	assert.ok(Math.abs(half(widen(50, 1)) / zoom - half(50)) < 1e-9)
+})
+
+test('a shipping box stops the whole shell, clears the next shot and resets per run', () => {
+	const run = startRun('Normal')
+	advance(run, 0.02)
+	const box = SHIPPING_BOXES[0]
+	const center = box.getCenter(new Vector3())
+	run.player.copy(center).add(new Vector3(0, 0, 2))
+	run.drones[0].position.copy(center).add(new Vector3(0, 0, -0.7))
+	const impacts = fire(run, forward, true)
+	assert.ok(impacts?.every((impact) => impact.box === box))
+	assert.equal(run.smashed.size, 1)
+	assert.equal(run.boxes.has(box), false)
+	assert.equal(run.hits, 0)
+	assert.equal(run.kills, 0)
+	assert.ok(startRun('Normal').boxes.has(box))
+	run.cooldown = 0
+	fire(run, forward, true)
+	assert.equal(run.kills, 1)
+	assert.equal(run.hits, 1)
+})
+
+test('a dive breaks a small box without crediting a kill', () => {
+	const run = startRun('Normal')
+	advance(run, 0.02)
+	const box = SHIPPING_BOXES[0]
+	const drone = run.drones[0]
+	box.getCenter(drone.position)
+	drone.position.z += 0.7
+	drone.dive = forward.clone().multiplyScalar(13)
+	advance(run, 0.1)
+	assert.equal(run.boxes.has(box), false)
+	assert.ok(!run.drones.includes(drone))
+	assert.equal(run.kills, 0)
+})
+
+test('a hound loses the struck leg, slows down and can still bite', () => {
+	const run = arena()
+	const hound = place(run, 'hound', 0, 5.2)
+	const aim = new Vector3(0.19, 0.21, 0.3)
+		.multiplyScalar(HOUND_SCALE)
+		.add(hound.position)
+		.sub(run.player)
+		.normalize()
+	fire(run, aim, true)
+	assert.deepEqual([...hound.broken], ['leftLeg'])
+	assert.ok(hound.health > 0)
+	assert.equal(strike(hound, new Ray(run.player, aim)).distance, Infinity)
+	advance(run, 0.38)
+	assert.ok(hound.speed > 2 && hound.speed < 3)
+	advance(run, 1.8)
+	assert.ok(run.health < 100)
+})
+
+test('a sentinel with one arm fires a single round and losing both ends the fight', () => {
+	const run = arena()
+	const robot = place(run, 'sentinel', 0, 4)
+	fire(run, partOf(robot, 0.3, 1.43).sub(run.player).normalize(), true)
+	assert.deepEqual([...robot.broken], ['leftArm'])
+	advance(run, 3.55)
+	assert.equal(run.events.filter((event) => event.type === 'shot').length, 1)
+	assert.equal(run.health, 89)
+	fire(run, partOf(robot, -0.3, 1.43).sub(run.player).normalize(), true)
+	assert.ok(robot.broken.has('rightArm'))
+	assert.equal(run.kills, 1)
+	assert.equal(run.drops.length, 1)
+})
+
+test('a rotated sentinel limps after a leg hit and keeps its damaged leg targetable', () => {
+	const run = arena()
+	run.player.z = 12
+	const robot = place(run, 'sentinel', -8, 12)
+	const direction = new Vector3(-8, 0.48, 11.85).sub(run.player).normalize()
+	fire(run, direction, true)
+	assert.deepEqual([...robot.broken], ['leftLeg'])
+	assert.ok(strike(robot, new Ray(run.player, direction)).damage > 0)
+	advance(run, 1.1)
+	assert.ok(robot.speed > 0.7 && robot.speed < 1)
+})
+
+test('the aiming beam stops at a wooden box and only firing breaks it', () => {
+	const run = arena()
+	run.player.set(3.56, 1.66, 9)
+	const sentinel = place(run, 'sentinel', 3.56, 3)
+	assert.ok(sentinel.kind === 'sentinel')
+	sentinel.state = 'burst'
+	sentinel.aim.set(3.56, 1.75, 9)
+	const box = SHIPPING_BOXES[0]
+	assert.equal(trace(run, sentinel).box, box)
+	assert.ok(run.boxes.has(box))
+	update(run, 0.01)
+	assert.equal(run.health, 100)
+	assert.ok(run.smashed.has(box))
+	assert.equal(trace(run, sentinel).hit, true)
+})
+
+test('a barrel projecting past a crate corner cannot shoot through the near face', () => {
+	const run = arena()
+	run.player.set(5, 1.66, 2)
+	const sentinel = place(run, 'sentinel', 2.61, 5.28)
+	assert.ok(sentinel.kind === 'sentinel')
+	sentinel.state = 'burst'
+	sentinel.yaw = 2.5
+	sentinel.aim.copy(run.player).setY(1.28)
+	const tip = muzzle(sentinel)
+	assert.ok(tip.z < 4.9)
+	const beam = trace(run, sentinel)
+	assert.equal(beam.hit, false)
+	assert.ok(beam.end.z > tip.z)
+	assert.ok(Math.abs(beam.end.x - 2.94) < 1e-6)
+	advance(run, 0.4)
+	const shots = run.events.filter((event) => event.type === 'shot')
+	assert.equal(shots.length, 3)
+	assert.ok(shots.every((shot) => shot.end?.equals(beam.end)))
+	assert.equal(run.health, 100)
+})
+
+test('a machine crossing a locked beam intercepts the round', () => {
+	const run = startRun('Normal')
+	update(run, 0.01)
+	const sentinel = place(run, 'sentinel', 0, 6)
+	assert.ok(sentinel.kind === 'sentinel')
+	sentinel.state = 'burst'
+	sentinel.aim.copy(run.player).setY(1.28)
+	const drone = run.drones[0]
+	drone.position.set(0, 1.36, 10)
+	assert.equal(trace(run, sentinel).hit, false)
+	update(run, 0.01)
+	assert.equal(run.health, 100)
+	drone.position.x = 2
+	assert.equal(trace(run, sentinel).hit, true)
+	const hound = place(run, 'hound', 0, 10)
+	hound.position.y = 0.62
+	assert.equal(trace(run, sentinel).hit, false)
+})
+
+test('shooting off a hand leaves its arm intact and disables that grip', () => {
+	const run = arena()
+	const robot = place(run, 'sentinel', 0, 6)
+	const direction = partOf(robot, 0.14, 1.01, 0.385).sub(run.player).normalize()
+	fire(run, direction, true)
+	assert.deepEqual([...robot.broken], ['leftHand'])
+	assert.notEqual(
+		strike(robot, new Ray(run.player, direction)).zone,
+		'leftHand',
+	)
+	assert.equal(
+		strike(
+			robot,
+			new Ray(run.player, partOf(robot, 0.3, 1.44).sub(run.player).normalize()),
+		).zone,
+		'leftArm',
+	)
+	advance(run, 3.55)
+	assert.equal(run.events.filter((event) => event.type === 'shot').length, 1)
+})
+
+test('a close leg blast or repeated hits on a stripped leg collapse the sentinel', () => {
+	for (const [range, shots] of [
+		[3, 1],
+		[6, 2],
+	]) {
+		const run = arena()
+		const robot = place(run, 'sentinel', 0, 9 - range)
+		const aim = partOf(robot, 0.15, 0.42).sub(run.player).normalize()
+		for (let i = 0; i < shots; i++) {
+			assert.ok(robot.health > 0)
+			run.cooldown = 0
+			fire(run, aim, true)
+			assert.equal(robot.impact?.zone, 'leftLeg')
+		}
+		assert.equal(robot.state, 'dead')
+		assert.equal(run.kills, 1)
+		assert.equal(run.drops.length, 1)
+	}
 })

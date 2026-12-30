@@ -1,5 +1,7 @@
 import { Box3, Ray, Vector3 } from 'three'
 
+import type { Run } from './simulation.ts'
+
 export const COVER = [
 	[-6, 8, 3, 2.1, 2],
 	[4, 6, 2, 1.35, 2],
@@ -15,13 +17,15 @@ export const SWITCHES = [
 	new Vector3(-11.4, 1.45, -8),
 	new Vector3(11.4, 1.45, 0),
 ]
+// Four planks sit on the wooden crates. The long wagons have no lid.
+export const LID_HEIGHT = 0.076
 /** Everything solid on the floor: the crates, wagons and power boxes. */
 export const OBSTACLES = [
 	...COVER.map(
 		([x, z, w, h, d]) =>
 			new Box3(
 				new Vector3(x - w / 2, 0, z - d / 2),
-				new Vector3(x + w / 2, h, z + d / 2),
+				new Vector3(x + w / 2, d > 5 ? h : h + LID_HEIGHT, z + d / 2),
 			),
 	),
 	...SWITCHES.map(
@@ -32,18 +36,68 @@ export const OBSTACLES = [
 			),
 	),
 ]
+/** Light shipping boxes on the plank lids. They never obstruct a walking route. */
+export const BOX_SIZE = new Vector3(0.82, 0.62, 0.68)
+export const SHIPPING_BOXES = [
+	[1, -0.44, 0.52],
+	[1, 0.44, -0.2],
+	[0, 0.85, 0.42],
+	[2, -0.6, 0.44],
+	[2, 0.54, -0.4],
+	[3, -0.88, 0.42],
+	[4, 0.77, -0.42],
+	[5, -0.41, 0.4],
+].map(([index, dx, dz]) => {
+	const [x, z] = COVER[index]
+	const center = new Vector3(
+		x + dx,
+		OBSTACLES[index].max.y + BOX_SIZE.y / 2,
+		z + dz,
+	)
+	return new Box3().setFromCenterAndSize(center, BOX_SIZE)
+})
+
+// Shots also stop at the steel edges and projecting braces on the front and
+// back faces. The floor beside them is open, so the light bake must not use these.
+const SOLID_SURFACES = OBSTACLES.map((bounds, i) =>
+	i < COVER.length
+		? bounds.clone().expandByVector(new Vector3(0.06, 0, 0.1))
+		: bounds,
+)
 const ROOM = new Box3(new Vector3(-12, 0, -18), new Vector3(12, 10, 18))
 
-export function distanceToCover(ray: Ray) {
+export function distanceToCover(ray: Ray, solids = OBSTACLES) {
 	const point = new Vector3()
 	let distance = ray.intersectBox(ROOM, point)
 		? point.distanceTo(ray.origin)
 		: Infinity
-	for (const box of OBSTACLES) {
+	for (const box of solids) {
 		if (ray.intersectBox(box, point))
 			distance = Math.min(distance, point.distanceTo(ray.origin))
 	}
 	return distance
+}
+
+/** Resolve the first solid surface before removing any boxes hit by this shell.
+ * Wreckage lighter than `minMass` kilograms is ignored.
+ */
+export function coverHit(ray: Ray, run: Run, minMass = 0) {
+	let distance = SOLID_SURFACES.some((box) => box.containsPoint(ray.origin))
+		? 0
+		: distanceToCover(ray, SOLID_SURFACES)
+	let box: Box3 | undefined
+	const point = new Vector3()
+	for (const candidate of run.boxes) {
+		if (candidate.containsPoint(ray.origin))
+			return { distance: 0, box: candidate, piece: undefined }
+		if (!ray.intersectBox(candidate, point)) continue
+		const range = point.distanceTo(ray.origin)
+		if (range >= distance) continue
+		distance = range
+		box = candidate
+	}
+	const hit = run.debris.pick(ray, distance, minMass)
+	return { ...hit, box: hit.piece ? undefined : box }
 }
 
 type Point = { x: number; y: number; z: number }

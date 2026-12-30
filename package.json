@@ -17,6 +17,7 @@
 	"dependencies": {
 		"@fontsource/anton": "^6.0.0",
 		"@fontsource/ibm-plex-mono": "^6.0.0",
+		"cannon-es": "^0.20.0",
 		"three": "^0.188.0"
 	},
 	"devDependencies": {

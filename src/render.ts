@@ -44,19 +44,13 @@ export async function makeView(
 		drone.body.visible = false
 		scene.add(drone.body)
 	}
-	// Wrecks stay on the floor for a while, so each pool holds spare bodies.
+	// A wave contains at most two hounds and one sentinel. Detached meshes
+	// are independent, so each rig can return to the pool on the next frame.
 	const pools = {
-		hound: [] as ReturnType<typeof makeHound>[],
-		sentinel: [] as ReturnType<typeof makeSentinel>[],
+		hound: [makeHound(), makeHound()],
+		sentinel: [makeSentinel()],
 	}
-	for (let i = 0; i < 5; i++) {
-		pools.hound.push(makeHound())
-		await progress(0.27 + i * 0.025)
-	}
-	for (let i = 0; i < 3; i++) {
-		pools.sentinel.push(makeSentinel())
-		await progress(0.4 + i * 0.03)
-	}
+	await progress(0.45)
 	const bodies = new Map<
 		Robot,
 		ReturnType<typeof makeHound | typeof makeSentinel>
@@ -149,7 +143,7 @@ export async function makeView(
 	let knockSide = 1
 	let shakeTime = 0
 	let fallen = 0
-	let lastTime = 0
+	let previousRun: Run | undefined
 	/** The knees giving on landing: an offset and speed on a damped spring. */
 	let dip = 0
 	let dipSpeed = 0
@@ -236,16 +230,8 @@ export async function makeView(
 			Math.min(0.8, (2.2 * weight) / (1 + distance * 0.5)),
 		)
 	}
-	function rifle(robot: Robot, end: T.Vector3, hit: boolean) {
-		const muzzle = bodies.get(robot)?.muzzle
-		if (!muzzle) return
-		const from = muzzle.getWorldPosition(new T.Vector3())
-		blast.shot(from, end, hit)
-		return from
-	}
-	const start = new T.Vector3()
 	function drawRobots(run: Run, dt: number) {
-		const present = new Set<Robot>([...robots(run), ...run.wrecks])
+		const present = new Set<Robot>([...robots(run), ...run.wrecks.splice(0)])
 		for (const [robot, model] of bodies) {
 			if (present.has(robot)) continue
 			model.root.visible = false
@@ -253,25 +239,27 @@ export async function makeView(
 		}
 		for (const robot of present) {
 			let model = bodies.get(robot)
+			const retainPose = model && robot.state === 'dead'
 			if (!model) {
 				const used = new Set(bodies.values())
 				model = pools[robot.kind].find((candidate) => !used.has(candidate))
 				if (!model) continue
-				model.root.visible = true
+				model.root.traverse((part) => {
+					part.visible = true
+				})
 				bodies.set(robot, model)
 			}
-			if (robot.kind === 'hound')
-				(model as ReturnType<typeof makeHound>).update(robot, dt, run.time)
-			else
-				(model as ReturnType<typeof makeSentinel>).update(robot, dt, run.time)
-			if (
-				robot.state === 'dead' &&
-				robot.timer < 2.6 &&
-				Math.random() < dt * 9
-			) {
-				start.copy(robot.position)
-				start.y += Math.max(0.2, model.height * (1 - robot.timer))
-				blast.scatter(start, 7, 3)
+			if (retainPose) {
+				model.root.position.copy(robot.position)
+				model.root.rotation.y = robot.yaw
+			} else if (robot.kind === 'hound') {
+				;(model as ReturnType<typeof makeHound>).update(robot, dt, run.time)
+			} else {
+				;(model as ReturnType<typeof makeSentinel>).update(robot, dt, run.time)
+			}
+			if (robot.impact || robot.state === 'dead') {
+				run.debris.damage(robot, model)
+				robot.impact = undefined
 			}
 		}
 		lasers.forEach(({ lens, dot }, i) => {
@@ -282,10 +270,7 @@ export async function makeView(
 				lens.visible = dot.visible = false
 				return
 			}
-			const emitter = bodies.get(sentinel)?.emitter
-			if (!emitter) return
-			emitter.getWorldPosition(start)
-			const { end } = trace(run, sentinel)
+			const { from: start, end } = trace(run, sentinel)
 			// Settle at a steady, brighter beam once the aim is locked.
 			const locked = Number(progress) > 0.77
 			const power = locked
@@ -328,12 +313,15 @@ export async function makeView(
 	await progress(0.95)
 	function draw(run: Run, dt: number, aiming: boolean, stride: number) {
 		grip.visible = !hideGun
-		if (run.time < lastTime) {
+		const { debris } = run
+		if (run !== previousRun) {
+			previousRun?.debris.root.removeFromParent()
+			scene.add(debris.root)
 			blast.clear()
 			gore.clear()
 			shake = knock = lean = gait = dip = dipSpeed = lastRise = 0
 		}
-		lastTime = run.time
+		previousRun = run
 		aim = T.MathUtils.damp(aim, aiming && !run.reload ? 1 : 0, 16, dt)
 		camera.position.copy(run.player)
 		camera.position.y += Math.sin(stride * 2) * 0.024
@@ -412,7 +400,18 @@ export async function makeView(
 				drone.attackIn < 1 ? 1.75 + 0.47 * Math.sin(run.time * 33) : 0.71,
 			)
 		})
+		for (const [bounds, crate] of depot.shipping) {
+			crate.visible = run.boxes.has(bounds)
+			const impact = run.smashed.get(bounds)
+			if (!impact) continue
+			const boards = depot.boards.clone()
+			boards.position.copy(crate.position)
+			debris.smash(bounds, boards, impact)
+			blast.dust(impact.point, 15, 0.65)
+		}
+		run.smashed.clear()
 		drawRobots(run, dt)
+		const clatter = debris.update(dt)
 		blast.update(dt, camera)
 		const shot = 0.78 - run.cooldown
 		const kick = Math.exp(-shot * 15) * run.cooldown
@@ -454,13 +453,14 @@ export async function makeView(
 		optics.present()
 		// The game owns the viewing direction. Never let the shake accumulate.
 		camera.quaternion.copy(facing)
+		return clatter
 	}
 	return {
 		camera,
 		draw,
 		explode,
 		locate,
-		rifle,
+		rifle: blast.shot,
 		scatter: blast.scatter,
 		setBodycam,
 		thud,

@@ -20,7 +20,7 @@ import {
 	startRun,
 	update,
 } from './simulation.ts'
-import { robots } from './ground.ts'
+import { HOUND_SCALE, SENTINEL_SCALE, robots } from './ground.ts'
 import {
 	burst,
 	charge,
@@ -194,8 +194,15 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 		if (!impacts) return
 		if (run.reserve > reserve) tone(680, 1240, 0.24, 0.16, 0.38)
 		shotgun()
-		for (const { position, hit, robot } of impacts)
-			scatter(position, hit ? 22 : robot ? 9 : 4)
+		for (const { position, hit, robot, box, piece } of impacts)
+			if (!box && !piece?.wood) scatter(position, hit ? 5 : robot ? 9 : 4)
+		if (impacts.some(({ box, piece }) => box || piece?.wood)) {
+			burst(3500, 0.14, 0.65, 0.04)
+			burst(720, 0.34, 0.72, 0.07)
+			burst(2400, 0.09, 0.31, 0.14)
+		}
+		const wreckHit = impacts.find(({ piece }) => piece && !piece.wood)
+		if (wreckHit) ricochet(wreckHit.position)
 		const struck = new Set(impacts.flatMap(({ robot }) => robot ?? []))
 		for (const robot of struck) {
 			hitTime = 0.25
@@ -212,11 +219,11 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 	}
 	/** Turn events from the simulation into sound, dust, blood and light. */
 	function react() {
-		for (const { type, robot, end, hit } of run.events.splice(0)) {
+		for (const { type, robot, from, end, hit } of run.events.splice(0)) {
 			const { position, kind } = robot
 			const heavy = kind === 'sentinel'
 			const middle = position.clone()
-			middle.y += heavy ? 1.3 : 0.5
+			middle.y += heavy ? 1.3 * SENTINEL_SCALE : 0.5 * HOUND_SCALE
 			if (type === 'land') {
 				landing(heavy, middle)
 				thud(position, heavy ? 1 : 0.45)
@@ -232,14 +239,14 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 				wound(middle)
 			}
 			if (type === 'aim') charge(middle)
-			if (type === 'shot' && end) {
+			if (type === 'shot' && from && end) {
 				gunshot(middle)
 				if (!hit) play('bullet-miss', 0.7, { delay: 0.03 })
-				const from = rifle(robot, end, Boolean(hit))
-				if (hit) wound(from ?? middle)
+				rifle(from, end, Boolean(hit))
+				if (hit) wound(from)
 			}
 			if (type === 'down') {
-				explode(middle, undefined, heavy ? 0.5 : 0.34)
+				explode(robot.impact?.point ?? middle, undefined, heavy ? 0.28 : 0.34)
 				explosion(middle, heavy ? 0.75 : 0.6)
 				if (heavy)
 					play('sentinel-down', 1, { at: middle, rolloff: 0.12, delay: 0.15 })
@@ -666,7 +673,8 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 		}
 		for (const robot of robots(run)) {
 			const middle = robot.position.clone()
-			middle.y += robot.kind === 'sentinel' ? 1.2 : 0.5
+			middle.y +=
+				robot.kind === 'sentinel' ? 1.2 * SENTINEL_SCALE : 0.5 * HOUND_SCALE
 			const local = camera.worldToLocal(middle.clone())
 			const screen = locate(middle)
 			if (local.z < 0 && Math.abs(screen.x) <= 1 && Math.abs(screen.y) <= 1) {
@@ -760,7 +768,21 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 				return
 			}
 		}
-		draw(run, dt, aiming, stride)
+		const clatter = draw(run, dt, aiming, stride)
+		if (clatter) {
+			const { position, wood, strength } = clatter
+			if (wood) {
+				const near = strength / (1 + 0.25 * position.distanceTo(run.player))
+				burst(1150, 0.12, near * 0.55)
+			} else {
+				play('metal-hit', strength * 0.42, {
+					at: position,
+					rolloff: 0.25,
+					cutoff: 3800,
+					wet: 0.3,
+				})
+			}
+		}
 		updateHud()
 		frameId = requestAnimationFrame(frame)
 	}

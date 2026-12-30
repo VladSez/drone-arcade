@@ -1,13 +1,15 @@
-import { MathUtils, Ray, Vector3 } from 'three'
-import { OBSTACLES, SWITCHES, distanceToCover } from './arena.ts'
+import { type Box3, MathUtils, Ray, Vector3 } from 'three'
+import { makeDebris, type Piece } from './debris.ts'
+import { OBSTACLES, SWITCHES, SHIPPING_BOXES, coverHit } from './arena.ts'
 import {
 	advanceRobots,
 	damageRobot,
 	drop,
-	robots,
-	strike,
+	shotHit,
 	type Enemy,
 	type Hound,
+	type Zone,
+	type Impact,
 	hurt,
 	type Robot,
 	type RobotEvent,
@@ -38,7 +40,11 @@ const ROTATIONS: Wave[][] = [
 	],
 ]
 const BREAK_TIME = 1.65
+/** Only heavy wreckage stops a dive. Chips, plates and boards bounce off. */
+const DIVE_STOPPING_MASS = 2
 const MAX_BODY_DAMAGE = 13
+// Several pellets through the same leg can shear it off without destroying the chassis.
+const MAX_HOUND_LEG_DAMAGE = 2.4
 export { SWITCHES }
 // Keep the cases and their markers clear of the inner rails at x = ±6.21.
 export const CACHE = [new Vector3(-5.64, 1, 9.5), new Vector3(5.64, 1, -4.5)]
@@ -83,7 +89,11 @@ export function startRun(difficulty: Difficulty) {
 		drones: [] as Drone[],
 		hounds: [] as Hound[],
 		sentinels: [] as Sentinel[],
+		// Render the severed parts once, from the last animated pose.
+		debris: makeDebris(),
 		wrecks: [] as Robot[],
+		boxes: new Set(SHIPPING_BOXES),
+		smashed: new Map<Box3, Impact>(),
 		events: [] as RobotEvent[],
 		drops: [] as { position: Vector3; shells: number }[],
 		stage: 0,
@@ -103,7 +113,7 @@ export function startRun(difficulty: Difficulty) {
 	}
 }
 export type Run = ReturnType<typeof startRun>
-type Drone = {
+export type Drone = {
 	position: Vector3
 	phase: number
 	flank: number
@@ -256,7 +266,20 @@ export function fire(run: Run, direction: Vector3, aiming: boolean) {
 	run.cooldown = 0.78
 	run.shells--
 	const impacts = []
-	const wounds = new Map<Robot, { body: number; weak: number }>()
+	const wounds = new Map<
+		Robot,
+		{
+			body: number
+			weak: number
+			legs: number
+			focused: number
+			zone: Zone
+			point: Vector3
+		}
+	>()
+	const downed = new Set<Drone>()
+	const debrisHits = new Map<Piece, Impact & { pellets: number }>()
+	const smashed = new Map<Box3, Impact>()
 	const right = new Vector3(-direction.z, 0, direction.x).normalize()
 	const up = right.clone().cross(direction)
 	for (let i = 0; i < 16; i++) {
@@ -268,50 +291,78 @@ export function fire(run: Run, direction: Vector3, aiming: boolean) {
 			.addScaledVector(right, Math.cos(angle) * spread)
 			.addScaledVector(up, Math.sin(angle) * spread)
 		const ray = new Ray(run.player, aim.normalize())
-		let distance = distanceToCover(ray)
-		let hit: Drone | undefined
-		const point = new Vector3()
-		for (const drone of run.drones) {
-			ray.closestPointToPoint(drone.position, point)
-			const range = point.distanceTo(ray.origin)
-			if (range >= distance || range < 0.01) continue
-			const delta = point.sub(drone.position).divideScalar(drone.size)
-			if (delta.x ** 2 + delta.z ** 2 + (delta.y * 1.72) ** 2 > 1.15) continue
-			distance = range
-			hit = drone
-		}
-		let robot: Robot | undefined
-		let damage = 0
-		for (const target of robots(run)) {
-			const contact = strike(target, ray)
-			if (contact.distance >= distance) continue
-			distance = contact.distance
-			damage = contact.damage
-			robot = target
-			hit = undefined
+		const {
+			distance,
+			box,
+			piece,
+			robot,
+			damage,
+			zone,
+			drone: hit,
+		} = shotHit(run, ray)
+		const position = ray.at(distance, new Vector3())
+		if (piece) {
+			const impact = debrisHits.get(piece) ?? {
+				point: position,
+				direction: aim,
+				pellets: 0,
+			}
+			impact.pellets++
+			debrisHits.set(piece, impact)
 		}
 		if (robot) {
-			const wound = wounds.get(robot) ?? { body: 0, weak: 0 }
-			wound[damage > 1 ? 'weak' : 'body'] += damage
+			// Pellets are ordered from the reticle out. The innermost contact
+			// decides what tears off, while all pellets contribute damage.
+			const wound = wounds.get(robot) ?? {
+				body: 0,
+				weak: 0,
+				legs: 0,
+				focused: 0,
+				zone,
+				point: position,
+			}
+			if (zone === wound.zone) wound.focused += damage
+			if (zone === 'head') wound.weak += damage
+			else if (robot.kind === 'hound' && zone !== 'chest') wound.legs += damage
+			else wound.body += damage
 			wounds.set(robot, wound)
 		}
-		if (hit) {
-			run.kills++
-			run.downed.drone++
-			run.waveKills++
-			run.drones.splice(run.drones.indexOf(hit), 1)
-			if (!enemiesLeft(run)) finishWave(run)
-		}
-		impacts.push({
-			position: ray.at(distance, new Vector3()),
-			hit: Boolean(hit),
-			robot,
-		})
+		if (hit) downed.add(hit)
+		if (box && !smashed.has(box))
+			smashed.set(box, { point: position, direction: aim })
+		impacts.push({ position, hit: Boolean(hit), robot, box, piece })
 	}
-	for (const [robot, { body, weak }] of wounds) {
-		// Plating caps a point-blank body shot. Only the head rewards precision.
-		const damage = Math.min(body, MAX_BODY_DAMAGE) + weak
-		if (!damageRobot(run, robot, damage)) continue
+	for (const [piece, impact] of debrisHits)
+		run.debris.strikePiece(piece, impact, impact.pellets)
+	for (const [box, impact] of smashed) {
+		run.boxes.delete(box)
+		run.smashed.set(box, impact)
+	}
+	for (const drone of downed) {
+		run.kills++
+		run.downed.drone++
+		run.waveKills++
+		run.drones.splice(run.drones.indexOf(drone), 1)
+		if (!enemiesLeft(run)) finishWave(run)
+	}
+	for (const [robot, { body, weak, legs, focused, zone, point }] of wounds) {
+		// Plating caps chassis damage. Joint damage uses the full pellet count.
+		const damage =
+			Math.min(body, MAX_BODY_DAMAGE) +
+			weak +
+			Math.min(legs, MAX_HOUND_LEG_DAMAGE)
+		const destroyed = damageRobot(
+			run,
+			robot,
+			damage,
+			{
+				zone,
+				point,
+				direction: point.clone().sub(run.player).normalize(),
+			},
+			focused,
+		)
+		if (!destroyed) continue
 		run.kills++
 		run.downed[robot.kind]++
 		run.waveKills++
@@ -364,7 +415,24 @@ function advanceDrone(run: Run, drone: Drone, dt: number) {
 	}
 	const travel = drone.dive.length() * dt
 	const ray = new Ray(position, drone.dive.clone().normalize())
-	if (distanceToCover(ray) <= travel) return false
+	const { distance: reach, box, piece } = coverHit(ray, run, DIVE_STOPPING_MASS)
+	if (reach <= travel) {
+		ray.at(reach, position)
+		if (piece)
+			run.debris.strikePiece(
+				piece,
+				{ point: position, direction: ray.direction },
+				6,
+			)
+		if (box) {
+			run.boxes.delete(box)
+			run.smashed.set(box, {
+				point: position.clone(),
+				direction: ray.direction,
+			})
+		}
+		return false
+	}
 	position.addScaledVector(drone.dive, dt)
 	if (position.distanceTo(run.player) > 0.88) return true
 	hurt(run, PACING[run.difficulty].damage, 'drone')

@@ -30,8 +30,14 @@ The first drone comes alone, then a pair, then two hounds. The first restored sw
 | Enemy    | Attack                                                       | How to beat it                                                                                                                |
 | -------- | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
 | Drone    | Dives at you                                                 | One hit. Change direction as it launches, or put a crate in its path.                                                         |
-| Hound    | Runs you down, crouches, then jumps and bites                | One good shot. Sidestep its leap or jump over it. You cannot outrun it.                                                       |
+| Hound    | Runs you down, crouches, then jumps and bites                | One good shot. Sidestep its leap or jump over it. A damaged leg slows it down.                                                |
 | Sentinel | Aims a red laser for about a second, then fires three rounds | Three body shots or one close headshot. Break the line of sight, or sidestep once the laser locks. A solid hit interrupts it. |
+
+Shoot the pale wooden shipping boxes on top of the big crates to break them apart. They also stop a rifle round or a diving drone. The large crates stay intact. Ammo cases and medkits remain pickups.
+
+Leg hits slow ground robots and shorten a hound’s leap. A glancing leg hit strips a sentinel’s shin guard. Hit that leg again or land a concentrated close shot to sever it. Losing a leg or its head brings the sentinel down. Shoot off a hand or arm to force it to fire single rounds. Disable both grips and it drops.
+
+The red laser shows where the rifle will hit. Cover, other machines and wreckage can stop a round. A drone goes down in one hit and bursts into scraps. Keep shooting the wreckage to tear joints loose and break detached parts into fragments. These shots use ammo without awarding extra kills.
 
 A flashing eye and double chirp warn you that a drone is lining up a dive. It anticipates your movement, even at a sprint. Change direction when the eye flares and the pitch drops. Once launched, a drone flies straight.
 
@@ -61,7 +67,7 @@ Freeze the damage effects at any moment with [blast](http://127.0.0.1:5194/scrip
 
 Inspect a robot in any pose with the [robot study](http://127.0.0.1:5194/scripts/robots.html?kind=sentinel&state=aim&t=0.9&d=2). `kind` is `sentinel` or `hound`. `state` is any state listed in `src/ground.ts`, `d` is the distance in meters and `turn` is the heading in radians.
 
-Explosions combine noise-eroded smoke, cooling flame, streaked sparks and wreckage that collides with cover. Blood on the lens is a height field: the film shader derives its absorption, refraction and highlights from thickness. Camera shake is reduced when the system asks for reduced motion.
+Detached armor, hinged limbs, hound sections and broken boards use Cannon at 120 Hz. They inherit motion from the hit and collide with each other, the rails and the depot. Debris leaves walking routes clear. Up to 72 physical pieces remain for 30 seconds. Small fragments clear after five seconds. Explosions add smoke, flame and sparks. Blood on the lens is a height field: the film shader derives its absorption, refraction and highlights from thickness. Camera shake is reduced when the system asks for reduced motion.
 
 The bodycam look is on by default and remembered in the browser. It adds sway and a slight lens bend, and leaves the colours, exposure and sharpness alone. Extra sway only rolls and shifts the camera, so shots still land on the reticle. `src/lens.ts` holds the lens curve, which also places the on-screen markers. With reduced motion, the sway shrinks.
 
