@@ -5,7 +5,7 @@ import { dirtyGlass } from './glass.ts'
 import { Reflector } from 'three/addons/objects/Reflector.js'
 import { box, combine, cylinder, line } from './models.ts'
 import { makeAmmoCase, makeMedkit, makeStation } from './equipment.ts'
-import { COVER } from './arena.ts'
+import { BOX_SIZE, COVER, LID_HEIGHT, SHIPPING_BOXES } from './arena.ts'
 import { CACHE, MEDKITS, SWITCHES } from './simulation.ts'
 
 function sign(
@@ -56,6 +56,99 @@ function sign(
 	mesh.position.set(x, y, z)
 	mesh.rotation.y = angle
 	parent.add(mesh)
+}
+
+/** Matching jagged ends along a fracture in the grain. */
+function splitSlat(width: number, side: number, split: number) {
+	const geometry = new T.BoxGeometry(width / 2, 0.176, 0.038, 1, 10, 1)
+	const { position, uv } = geometry.attributes
+	for (let i = 0; i < position.count; i++) {
+		const x = position.getX(i)
+		const y = position.getY(i)
+		if (x * side > 0) continue
+		const tooth = 0.044 * Math.sin(y * 232) + 0.025 * Math.cos(y * 65)
+		position.setX(i, x + split + tooth)
+		uv.setX(
+			i,
+			uv.getX(i) + ((split + tooth) * Math.sign(position.getZ(i)) * 2) / width,
+		)
+	}
+	geometry.computeVertexNormals()
+	return geometry
+}
+
+/** The label and nails stay on their boards when the box breaks. */
+function shippingBox(wood: T.Material, steel: T.Material, paint: T.Material) {
+	const boards = new T.Group()
+	const { x: w, y: h, z: d } = BOX_SIZE
+	function board(
+		x: number,
+		y: number,
+		z: number,
+		width: number,
+		height: number,
+		depth: number,
+	) {
+		const part = new T.Group()
+		part.position.set(x, y, z)
+		box(part, wood, 0, 0, 0, width, height, depth, 0.004)
+		boards.add(part)
+		return part
+	}
+	for (const side of [-1, 1]) {
+		for (let i = -1; i <= 1; i++) {
+			const z = side * (d / 2 - 0.058)
+			if (i === 0) {
+				const slat = board(0, 0, z, w, 0.176, 0.038)
+				sign(
+					slat,
+					'↑↑  /  08',
+					0.28,
+					0.11,
+					0,
+					0,
+					side * 0.02,
+					side > 0 ? 0 : Math.PI,
+					'#433829',
+				)
+			} else {
+				for (const end of [-1, 1]) {
+					const half = new T.Group()
+					half.position.set((end * w) / 4, i * 0.18, z)
+					half.add(new T.Mesh(splitSlat(w, end, i * side * 0.09), wood))
+					boards.add(half)
+				}
+			}
+			board((w / 2 - 0.02) * side, i * 0.18, 0, 0.04, 0.176, d - 0.156)
+		}
+		board(0, (h / 2 - 0.02) * side, 0, w, 0.04, d - 0.076)
+		for (const edge of [-1, 1]) {
+			const batten = board(
+				edge * (w / 2 - 0.09),
+				0,
+				side * (d / 2 - 0.019),
+				0.079,
+				h,
+				0.038,
+			)
+			box(batten, paint, 0, 0.125, side * 0.02, 0.078, 0.06, 0.003)
+			for (const y of [-0.245, 0, 0.245])
+				cylinder(batten, steel, 0, y, side * 0.02, 0.008, 0.004, 8).rotation.x =
+					Math.PI / 2
+		}
+	}
+	// Batch intact boxes by material, keeping one shared set of loose planks.
+	const intact = new T.Group()
+	for (const part of boards.children) {
+		for (const mesh of part.children) {
+			mesh.castShadow = mesh.receiveShadow = true
+			const copy = mesh.clone()
+			copy.position.add(part.position)
+			intact.add(copy)
+		}
+	}
+	combine(intact)
+	return { boards, intact }
 }
 
 function puddles(floor: T.Texture) {
@@ -451,7 +544,7 @@ export async function makeDepot(
 					architecture,
 					wood,
 					x,
-					h + 0.048,
+					h + LID_HEIGHT - 0.028,
 					z + (j - 1.5) * 0.49,
 					w,
 					0.056,
@@ -664,5 +757,18 @@ export async function makeDepot(
 	}
 	combine(architecture)
 	scene.add(architecture, glass)
-	return { gate, switches, crates, medkits, sun, water }
+	const pine = wood.clone()
+	pine.color.setRGB(3.2, 2.5, 1.65)
+	pine.emissiveMap = pine.map
+	pine.emissive.setRGB(0.32, 0.24, 0.14)
+	const { boards, intact } = shippingBox(pine, steel, yellow)
+	const shipping = new Map(
+		SHIPPING_BOXES.map((bounds) => {
+			const crate = intact.clone()
+			bounds.getCenter(crate.position)
+			scene.add(crate)
+			return [bounds, crate]
+		}),
+	)
+	return { gate, switches, crates, medkits, sun, water, boards, shipping }
 }

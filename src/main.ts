@@ -196,8 +196,19 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 		if (!impacts) return
 		if (run.reserve > reserve) tone(680, 1240, 0.24, 0.16, 0.38)
 		shotgun()
-		for (const { position, hit, robot } of impacts)
-			scatter(position, hit ? 22 : robot ? 9 : 4)
+		for (const { position, hit, robot, box, piece } of impacts)
+			if (!box && !piece?.wood) scatter(position, hit ? 5 : robot ? 9 : 4)
+		if (impacts.some(({ box, piece }) => box || piece?.wood)) {
+			burst(3500, 0.14, 0.65, 0.04)
+			burst(720, 0.34, 0.72, 0.07)
+			burst(2400, 0.09, 0.31, 0.14)
+		}
+		const wreckHit = impacts.find(({ piece }) => piece && !piece.wood)
+		if (wreckHit)
+			ricochet(
+				wreckHit.position.distanceTo(run.player),
+				side(wreckHit.position),
+			)
 		const struck = new Set(impacts.flatMap(({ robot }) => robot ?? []))
 		for (const robot of struck) {
 			hitTime = 0.25
@@ -215,7 +226,7 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 	}
 	/** Turn events from the simulation into sound, dust, blood and light. */
 	function react() {
-		for (const { type, robot, end, hit } of run.events.splice(0)) {
+		for (const { type, robot, from, end, hit } of run.events.splice(0)) {
 			const { position, kind } = robot
 			const heavy = kind === 'sentinel'
 			const distance = position.distanceTo(run.player)
@@ -237,14 +248,14 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 				wound(middle)
 			}
 			if (type === 'aim') charge(distance, pan)
-			if (type === 'shot' && end) {
+			if (type === 'shot' && from && end) {
 				gunshot(distance, pan)
 				if (!hit) play('bullet-miss', 0.7, { delay: 0.03 })
-				const from = rifle(robot, end, Boolean(hit))
-				if (hit) wound(from ?? middle)
+				rifle(from, end, Boolean(hit))
+				if (hit) wound(from)
 			}
 			if (type === 'down') {
-				explode(middle, undefined, heavy ? 0.5 : 0.34)
+				explode(robot.impact?.point ?? middle, undefined, heavy ? 0.28 : 0.34)
 				explosion(distance + (heavy ? 5 : 9), pan)
 				if (heavy)
 					play('sentinel-down', 1 / (1 + distance * 0.12), { pan, delay: 0.15 })
@@ -762,7 +773,14 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 				return
 			}
 		}
-		draw(run, dt, aiming, stride)
+		const clatter = draw(run, dt, aiming, stride)
+		if (clatter) {
+			const { position, wood, strength } = clatter
+			const volume = strength / (1 + 0.25 * position.distanceTo(run.player))
+			if (wood) burst(1150, 0.12, volume * 0.55)
+			else
+				play('metal-hit', volume * 0.42, { pan: side(position), cutoff: 3800 })
+		}
 		updateHud()
 		frameId = requestAnimationFrame(frame)
 	}

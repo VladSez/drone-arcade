@@ -10,7 +10,7 @@ import {
 	SLEEVE,
 } from './drone.ts'
 import { bearing, bend, piston, rod } from './linkage.ts'
-import { type Hound, stretch } from './ground.ts'
+import { type Hound, limping, stretch } from './ground.ts'
 
 const UPPER = 0.27
 const LOWER = 0.29
@@ -27,13 +27,6 @@ function chassis() {
 	return part((g) => {
 		box(g, GRAPHITE, 0, 0, 0, 0.2, 0.15, 0.74, 0.035)
 		box(g, SLEEVE, 0, -0.075, 0.02, 0.15, 0.06, 0.56, 0.02)
-		// Two chipped shells leave the machinery between the hips exposed.
-		box(g, ENAMEL, 0, 0.078, 0.175, 0.228, 0.056, 0.31, 0.025).rotation.x =
-			-0.05
-		box(g, ENAMEL, 0, 0.076, -0.215, 0.218, 0.052, 0.27, 0.024).rotation.x =
-			0.07
-		box(g, ORANGE, 0, 0.108, 0.17, 0.042, 0.006, 0.27).rotation.x = -0.05
-		box(g, ORANGE, 0, 0.105, -0.215, 0.042, 0.006, 0.23).rotation.x = 0.07
 		for (let i = 0; i < 5; i++)
 			box(g, SLEEVE, 0, 0.082, -0.055 + i * 0.021, 0.16, 0.012, 0.01)
 		for (const side of [-1, 1]) {
@@ -122,8 +115,6 @@ function shin() {
 function skull() {
 	return part((g) => {
 		box(g, GRAPHITE, 0, 0.012, 0.09, 0.145, 0.105, 0.2, 0.03)
-		box(g, ENAMEL, 0, 0.066, 0.075, 0.152, 0.034, 0.19, 0.016).rotation.x = 0.09
-		box(g, ORANGE, 0, 0.0865, 0.075, 0.03, 0.005, 0.15).rotation.x = 0.09
 		box(g, SLEEVE, 0, 0.018, 0.187, 0.118, 0.066, 0.02, 0.008)
 		for (const [r, d, material] of [
 			[0.032, 0.03, GRAPHITE],
@@ -214,6 +205,17 @@ function neck() {
 	})
 }
 
+const SHELL = part((g) => {
+	// Two chipped shells leave the machinery between the hips exposed.
+	box(g, ENAMEL, 0, 0.078, 0.175, 0.228, 0.056, 0.31, 0.025).rotation.x = -0.05
+	box(g, ENAMEL, 0, 0.076, -0.215, 0.218, 0.052, 0.27, 0.024).rotation.x = 0.07
+	box(g, ORANGE, 0, 0.108, 0.17, 0.042, 0.006, 0.27).rotation.x = -0.05
+	box(g, ORANGE, 0, 0.105, -0.215, 0.042, 0.006, 0.23).rotation.x = 0.07
+})
+const BROW = part((g) => {
+	box(g, ENAMEL, 0, 0.066, 0.075, 0.152, 0.034, 0.19, 0.016).rotation.x = 0.09
+	box(g, ORANGE, 0, 0.0865, 0.075, 0.03, 0.005, 0.15).rotation.x = 0.09
+})
 const CHASSIS = chassis()
 const THIGH = thigh()
 const SHIN = shin()
@@ -228,7 +230,8 @@ export function makeHound() {
 	root.rotation.order = 'YXZ'
 	const body = new T.Group()
 	body.rotation.order = 'YXZ'
-	body.add(CHASSIS.clone())
+	const shell = SHELL.clone()
+	body.add(CHASSIS.clone(), shell)
 	root.add(body)
 	const collar = NECK.clone()
 	collar.position.set(0, 0.03, 0.36)
@@ -239,7 +242,8 @@ export function makeHound() {
 	const eye = glow(head, 0xff2307, 0.2, 0, 0.02, 0.215)
 	const flare = glow(head, 0xff2700, 0.5, 0, 0.02, 0.22)
 	flare.scale.y = 0.018
-	head.add(mouth)
+	const brow = BROW.clone()
+	head.add(mouth, brow)
 	collar.add(head)
 	body.add(collar)
 	const legs = [
@@ -264,7 +268,7 @@ export function makeHound() {
 		const cycle = travel / 1.45
 		const longer = stretch(hound.speed)
 		const bound = Math.sin(cycle * Math.PI * 2)
-		const alive = state !== 'dead'
+
 		const goal = { height: 0.5, pitch: 0, roll: 0, jaw: 0.1, look: 0 }
 		if (state === 'chase' || state === 'recover') {
 			goal.height = 0.475 + pace * 0.035 * bound
@@ -285,29 +289,24 @@ export function makeHound() {
 			goal.jaw = timer < 0.36 ? 0.72 : 0.05
 			goal.look = -0.12
 		}
-		if (!alive) {
-			// Lose hydraulic pressure, then fall onto the flank.
-			const fall = T.MathUtils.smoothstep(timer, 0, 0.42)
-			goal.height = 0.5 - 0.35 * fall
-			goal.roll = hound.flank * 1.42 * fall
-			goal.jaw = 0.33
-			goal.look = 0.32
+		if (limping(hound)) {
+			const left = hound.broken.has('leftLeg') || hound.broken.has('leftRear')
+			goal.roll = (left ? -1 : 1) * (0.13 + bound * 0.09)
+			goal.height -= 0.045
 		}
-		const rate = alive ? (state === 'leap' ? 20 : 15) : 13
+		const rate = state === 'leap' ? 20 : 15
 		for (const key of ['height', 'pitch', 'roll', 'jaw', 'look'] as const)
 			pose[key] = T.MathUtils.damp(pose[key], goal[key], rate, dt)
 
 		root.position.copy(hound.position)
-		// Settle through the floor before the model returns to the pool.
-		root.position.y -= Math.max(0, alive ? 0 : timer - 13) * 0.4
+
 		root.rotation.y = hound.yaw
 		body.position.y = pose.height
 		body.rotation.set(pose.pitch, 0, pose.roll)
-		const jitter = alive ? Math.sin(time * 41 + hound.flank) * 0.006 : 0
+		const jitter = Math.sin(time * 41 + hound.flank) * 0.006
 		head.rotation.set(pose.look - pose.pitch * 0.6 + jitter, jitter * 2, 0)
 		mouth.rotation.x = pose.jaw
-		eye.visible = flare.visible =
-			alive || (timer < 1.1 && Math.sin(timer * 61) > 0.2)
+
 		const alert = state === 'crouch' || state === 'leap'
 		eye.scale.setScalar(alert ? 0.32 + 0.06 * Math.sin(time * 40) : 0.2)
 		flare.scale.x = alert ? 0.8 : 0.4
@@ -325,7 +324,7 @@ export function makeHound() {
 				z += end * 0.27 * reachOut
 				y = state === 'leap' ? 0.17 - end * 0.06 : 0.02
 				if (state === 'drop') y = 0.05 + 0.03 * Math.sin(time * 9 + phase * 6)
-			} else if (alive) {
+			} else {
 				if (p < stance) z += (0.5 - p / stance) * stride
 				else {
 					const swing = (p - stance) / (1 - stance)
@@ -334,16 +333,20 @@ export function makeHound() {
 				}
 			}
 			foot.set(side * (HIP.x + 0.02), y, z)
-			if (!alive) {
-				// Limp limbs stay with the body instead of reaching for the floor.
-				target.set(side * 0.2, -0.36 + 0.07 * phase, end * 0.4 + 0.1 * phase)
-			} else {
-				target.copy(foot)
-				target.y -= pose.height
-				target.applyAxisAngle(pole.set(1, 0, 0), -pose.pitch)
-			}
+			target.copy(foot)
+			target.y -= pose.height
+			target.applyAxisAngle(pole.set(1, 0, 0), -pose.pitch)
+			target.applyAxisAngle(pole.set(0, 0, 1), -pose.roll)
 			bend(upper, lower, target, UPPER, LOWER, pole.set(0, 0, end > 0 ? -1 : 1))
 		}
 	}
-	return { root, update, height: 0.55, muzzle: undefined, emitter: undefined }
+	const armor = { chest: shell, head: brow }
+	const limbs = {
+		head: { upper: collar },
+		leftLeg: legs[0],
+		rightLeg: legs[1],
+		leftRear: legs[2],
+		rightRear: legs[3],
+	}
+	return { root, update, armor, limbs }
 }

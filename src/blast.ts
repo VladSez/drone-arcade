@@ -492,8 +492,9 @@ export function makeBlast(scene: T.Scene, sunPosition: T.Vector3) {
 				wet: false,
 			})
 		}
-		for (let i = 0; i < 20 * force; i++) {
-			const kind = i < 4 ? 0 : i < 10 ? 1 : i < 14 ? 2 : 3
+		// Small hot chips fill the gaps between the physical assemblies.
+		for (let i = 0; i < 9 * force; i++) {
+			const kind = i % 4
 			const slot = next[kind]++ % SHARDS_PER_KIND
 			const old = shards.findIndex((s) => s.kind === kind && s.slot === slot)
 			if (old >= 0) shards.splice(old, 1)
@@ -569,7 +570,7 @@ export function makeBlast(scene: T.Scene, sunPosition: T.Vector3) {
 			position: from.clone(),
 			velocity: path.clone().multiplyScalar(95),
 			age: 0,
-			life: distance / 88,
+			life: distance / 95,
 			width: 0.007,
 			wet: false,
 		})
