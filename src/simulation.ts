@@ -4,6 +4,7 @@ import {
 	FLOOR_SOLIDS,
 	SWITCHES,
 	SECTION_STRENGTH,
+	blastBoxes,
 	coverHit,
 	damageBox,
 	intactBoxes,
@@ -353,6 +354,7 @@ export function fire(run: Run, direction: Vector3, aiming: boolean) {
 	for (const [box, impact] of boxHits)
 		damageBox(run, box, impact, impact.damage)
 	for (const drone of downed) {
+		blastBoxes(run, drone.position)
 		run.kills++
 		run.downed.drone++
 		run.waveKills++

@@ -1,7 +1,9 @@
 import { MathUtils, Ray, Sphere, Vector3 } from 'three'
 import {
 	LANDINGS,
+	SECTION_STRENGTH,
 	coverHit,
+	crateAhead,
 	damageBox,
 	heading,
 	openGround,
@@ -25,6 +27,12 @@ export const HOUND_SCALE = 1.3
 const BITE_REACH = 0.2 + 0.58 * HOUND_SCALE
 const HOUND_SPEED = 5.3
 const LEAP_TIME = 0.5
+/** A hound this close to a crate leaps at it to reach a player behind it. */
+const SMASH_RANGE = 2.2
+/** A bite or a crash slows a leap below this, so each leap breaks one half. */
+const SMASH_SPEED = 4
+/** Cover this close to the player counts as a hiding place worth shooting. */
+const HIDING_RANGE = 2.5
 /** Feet this high clear a leaping hound's jaws. */
 const BITE_HEIGHT = 0.45
 
@@ -244,6 +252,19 @@ function escaping(run: Run, towards: Vector3, open: boolean) {
 	return Math.max(0, run.velocity.dot(towards) / distance)
 }
 
+/** True when the player keeps still behind a wooden crate the hound can break. */
+function hidingFrom(run: Run, hound: Hound, towards: Vector3) {
+	// Chasing a running player around the crate is faster than breaking it.
+	if (run.velocity.length() > 2) return false
+	const crate = crateAhead(run, hound.position, towards)
+	return Boolean(
+		crate?.reachable &&
+		crate.distance < SMASH_RANGE &&
+		crate.box.distanceToPoint(chest(run)) < HIDING_RANGE &&
+		crate.distance < towards.length(),
+	)
+}
+
 function advanceHound(run: Run, hound: Hound, dt: number) {
 	const { rate, bite } = PACING[run.difficulty]
 	hound.timer += dt
@@ -291,11 +312,9 @@ function advanceHound(run: Run, hound: Hound, dt: number) {
 		const busy = run.hounds.some(
 			(other) => other.state === 'crouch' || other.state === 'leap',
 		)
-		if (
-			open &&
-			distance < (limping(hound) ? 2.45 : 3.7) - flight * 0.17 &&
-			!busy
-		) {
+		const reachable =
+			open && distance < (limping(hound) ? 2.45 : 3.7) - flight * 0.17
+		if (!busy && (reachable || hidingFrom(run, hound, towards))) {
 			enter(hound, 'crouch')
 			emit(run, { type: 'crouch', robot: hound })
 		}
@@ -326,6 +345,18 @@ function advanceHound(run: Run, hound: Hound, dt: number) {
 	const t = Math.min(1, hound.timer / LEAP_TIME)
 	slide(run.obstacles, hound.position, hound.leap.x * dt, hound.leap.z * dt)
 	hound.position.y = 4 * 0.62 * t * (1 - t)
+	const stride = hound.leap.length() * dt
+	const crate = crateAhead(run, hound.position, hound.leap, stride)
+	if (crate?.touching && hound.leap.length() > SMASH_SPEED) {
+		const direction = hound.leap.clone().normalize()
+		const point = hound.position
+			.clone()
+			.setY(hound.position.y + 0.55 * HOUND_SCALE)
+			.addScaledVector(direction, crate.distance)
+		damageBox(run, crate.box, { point, direction }, SECTION_STRENGTH)
+		// The crash takes the force out of the leap.
+		hound.leap.multiplyScalar(0.25)
+	}
 	if (!hound.bitten && distance < BITE_REACH && run.lift < BITE_HEIGHT) {
 		hound.bitten = true
 		hound.leap.multiplyScalar(0.25)
@@ -425,6 +456,17 @@ function clearShot(run: Run, sentinel: Sentinel, stance?: Stance) {
 	return !blocked && distance > ray.origin.distanceTo(target)
 }
 
+/** True when wood close to the player is all that stops the rifle. */
+function hiddenByWood(run: Run, sentinel: Sentinel, stance?: Stance) {
+	const target = chest(run)
+	const { ray, box, distance } = riflePath(run, sentinel, target, 0, stance)
+	return Boolean(
+		box &&
+		box.distanceToPoint(target) < HIDING_RANGE &&
+		distance < ray.origin.distanceTo(target),
+	)
+}
+
 /** Whether a walking sentinel could fire from here, or from a short step back.
  * It is judged as if already facing the player. Using the current yaw makes the
  * answer change with every turn, which traps the sentinel beside crates. The
@@ -497,14 +539,18 @@ function advanceSentinel(run: Run, sentinel: Sentinel, dt: number) {
 		let pace = !clear || distance > 6 ? 1.75 : 0
 		if (clear && distance < 3 && roomToFire(run, sentinel, towards, step))
 			pace = -0.9
-		const facing = turn(sentinel, clear ? towards : step, dt * 3.4 * rate)
+		const ready = distance < 15 && sentinel.timer > 1.25 / rate
+		// Between bursts it keeps walking around the crate. Then it stops to
+		// shoot through the wood.
+		const { position, broken } = sentinel
+		const yaw = Math.atan2(towards.x, towards.z)
+		const breach =
+			!clear && ready && hiddenByWood(run, sentinel, { position, yaw, broken })
+		if (breach) pace = 0
+		const target = clear || breach ? towards : step
+		const facing = turn(sentinel, target, dt * 3.4 * rate)
 		if (facing < 1) walk(run, sentinel, pace * rate, dt, step.x, step.z)
-		if (
-			clear &&
-			facing < 0.12 &&
-			distance < 15 &&
-			sentinel.timer > 1.25 / rate
-		) {
+		if ((clear || breach) && facing < 0.12 && ready) {
 			sentinel.aim.copy(chest(run))
 			// The beam starts beside the player and settles onto the body.
 			sentinel.aim.x += Math.cos(sentinel.yaw) * sentinel.flank * 1.1
@@ -520,7 +566,7 @@ function advanceSentinel(run: Run, sentinel: Sentinel, dt: number) {
 		const duration = AIM_TIME / rate
 		const locked = sentinel.timer > duration - LOCK_TIME
 		if (!locked) {
-			if (!clearShot(run, sentinel)) {
+			if (!clearShot(run, sentinel) && !hiddenByWood(run, sentinel)) {
 				enter(sentinel, 'walk')
 				return
 			}
