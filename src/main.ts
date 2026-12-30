@@ -82,6 +82,7 @@ let lastTime = 0
 let edgeTurn = 0
 let frameId = 0
 let best = 0
+let sessionOnly = false
 try {
 	const saved = Number(localStorage.getItem('dead-air-best'))
 	if (Number.isFinite(saved) && saved > 0) best = saved
@@ -89,9 +90,10 @@ try {
 	element('best').textContent = 'Storage unavailable'
 }
 
-function showBest() {
-	if (best)
-		element('best').textContent = 'Best escape  ' + best.toFixed(1) + 's'
+function showBest(label = 'Best escape') {
+	if (!best) return
+	element('best').textContent =
+		`${label}  ${best.toFixed(1)} s` + (sessionOnly ? ' · Session only' : '')
 }
 showBest()
 /** Pads a changing number so the centred text around it stays still. */
@@ -250,12 +252,17 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 	/** One line on how close the run is, or was, to an escape. */
 	function outlook(paused: boolean) {
 		if (run.won) {
-			if (!best) return 'First escape'
-			const gap = (run.time - best).toFixed(1)
-			if (Number(gap) === 0) return 'Level with your best'
-			return run.time < best
-				? `New best, ${gap.slice(1)} s faster`
-				: `${gap} s off your best`
+			if (!best) return 'First escape through Gate 07.'
+			// Compare the displayed times so the difference agrees with the record.
+			const gap = Number(run.time.toFixed(1)) - Number(best.toFixed(1))
+			if (!gap) {
+				return run.time < best
+					? 'You beat your best time by less than 0.1 s.'
+					: 'You matched your best time.'
+			}
+			return gap < 0
+				? `You beat your best time of ${best.toFixed(1)} s by ${(-gap).toFixed(1)} s.`
+				: `${gap.toFixed(1)} s off your best time.`
 		}
 		const active = run.powered.filter(Boolean).length
 		if (active < 2) return `${active} of 2 power boxes restored`
@@ -266,23 +273,25 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 	}
 	function showStats(paused: boolean) {
 		const { time, kills, shots, hits, downed } = run
-		menu.classList.add('report')
 		element('mode').textContent = run.difficulty
 		element('brief').textContent = [killedBy(), outlook(paused)]
 			.filter(Boolean)
-			.join('. ')
+			.join(run.gateTime && run.powered.every(Boolean) ? ', ' : '. ')
 		element('time').textContent = time.toFixed(1)
+		element('time-label').textContent = run.won ? 'Escape time' : 'Survived'
 		element('kills').textContent = String(kills)
 		element('accuracy').textContent = shots
 			? String(Math.round((100 * hits) / shots))
 			: '–'
 		element('percent').hidden = !shots
-		element('hits').textContent = shots
+		element('accuracy').title = shots
 			? `${hits} of ${shots} hit`
 			: 'No shells fired'
 		for (const kind of ['drone', 'hound', 'sentinel'] as const) {
 			const count = element(kind + 's')
 			count.textContent = String(downed[kind])
+			const label = count.nextElementSibling
+			if (label) label.textContent = downed[kind] === 1 ? kind : kind + 's'
 			count.parentElement?.classList.toggle('none', !downed[kind])
 		}
 		element('stats').hidden = false
@@ -297,26 +306,26 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 		if (document.pointerLockElement === world) document.exitPointerLock()
 		hud.hidden = true
 		menu.hidden = false
-		element('title').textContent = paused
-			? 'Paused'
-			: run.won
-				? 'Extracted'
-				: 'Signal lost'
+		const title = paused ? 'Paused' : run.won ? 'Victory' : 'Defeat'
+		menu.dataset.report = title.toLowerCase()
+		element('title').textContent = title
 		showStats(paused)
+		element('menu-footer').prepend(element('settings'))
 		element('quit').hidden = false
 		// After a finished run, the main button already starts a new one.
 		element('restart').hidden = !paused
 		element('difficulty').hidden = paused
-		action.textContent = paused ? 'Resume' : 'Retry'
+		action.textContent = paused ? 'Resume' : run.won ? 'Play again' : 'Retry'
 		if (run.won && (!best || run.time < best)) {
 			best = run.time
-			showBest()
 			try {
 				localStorage.setItem('dead-air-best', String(best))
+				sessionOnly = false
 			} catch {
-				element('best').textContent += ' · Session only'
+				sessionOnly = true
 			}
-		}
+			showBest('New best')
+		} else showBest()
 	}
 	/** Point at the power boxes and the gate, wherever they are on screen. */
 	function placePins() {
