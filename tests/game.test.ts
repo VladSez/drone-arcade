@@ -577,6 +577,37 @@ test('a low crate blocks rifle rounds while the player can still see the head', 
 	assert.ok(impacts?.some((impact) => impact.robot === sentinel))
 })
 
+test('a sentinel beside a crate keeps moving or firing', () => {
+	// Player and starting position. Each pair used to trap it beside a crate.
+	for (const [x, z, fromX, fromZ] of [
+		[-10, -10, 0, -15],
+		[-7, 10, 0, -15],
+		[-3, 0, 0, -15],
+		[4, -12, 0, -15],
+		[7, -4, 0, -15],
+		[11, 15, 0, -15],
+		[-11, 6, -3.4, -7],
+	]) {
+		const run = arena()
+		run.player.set(x, 1.66, z)
+		const sentinel = place(run, 'sentinel', fromX, fromZ)
+		const last = sentinel.position.clone()
+		let idle = 0
+		for (let t = 0; t < 30; t += 0.02) {
+			run.health = 100
+			update(run, 0.02)
+			idle += 0.02
+			const fired = run.events.some(({ type }) => type === 'shot')
+			run.events.length = 0
+			if (fired || last.distanceTo(sentinel.position) > 0.5) {
+				last.copy(sentinel.position)
+				idle = 0
+			}
+			assert.ok(idle < 4, `stuck with the player at ${x}, ${z}`)
+		}
+	}
+})
+
 test('the bodycam lens keeps the aim true and can be undone', () => {
 	assert.deepEqual(bend(0, 0, 16 / 9), { x: 0, y: 0 })
 	for (const aspect of [0.6, 1, 16 / 9, 21 / 9]) {

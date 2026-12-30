@@ -322,11 +322,13 @@ function advanceHound(run: Run, hound: Hound, dt: number) {
 	}
 }
 
+type Stance = Pick<Sentinel, 'position' | 'yaw' | 'broken' | 'barrel'>
+
 /** Estimate the raised rifle position before the aiming pose is available. */
-export function muzzle(sentinel: Sentinel) {
+export function muzzle(sentinel: Stance) {
 	const { position, yaw } = sentinel
-	const forward = 0.62
-	const right = disarmed(sentinel, 'right') ? -0.11 : 0.11
+	const forward = 0.92
+	const right = disarmed(sentinel, 'right') ? -0.12 : 0.12
 	return new Vector3(
 		position.x + Math.sin(yaw) * forward - Math.cos(yaw) * right,
 		position.y + MUZZLE_HEIGHT,
@@ -375,10 +377,16 @@ export function shotHit(run: Run, ray: Ray, shooter?: Sentinel) {
 /** Trace the stock-to-muzzle segment first. The barrel can extend beyond
  * a corner, or start inside a box when the sentinel is pressed against it.
  */
-function riflePath(run: Run, sentinel: Sentinel, target: Vector3, sweep = 0) {
-	const stock = sentinel.position.clone()
+function riflePath(
+	run: Run,
+	sentinel: Sentinel,
+	target: Vector3,
+	sweep = 0,
+	stance: Stance = sentinel,
+) {
+	const stock = stance.position.clone()
 	stock.y += MUZZLE_HEIGHT
-	const tip = sentinel.barrel ?? muzzle(sentinel)
+	const tip = stance.barrel ?? muzzle(stance)
 	const barrel = tip.clone().sub(stock)
 	const length = barrel.length()
 	const bore = new Ray(stock, barrel.normalize())
@@ -394,10 +402,30 @@ function riflePath(run: Run, sentinel: Sentinel, target: Vector3, sweep = 0) {
 	return { ray, ...shotHit(run, ray, sentinel), blocked: false }
 }
 
-function clearShot(run: Run, sentinel: Sentinel) {
+function clearShot(run: Run, sentinel: Sentinel, stance?: Stance) {
 	const target = chest(run)
-	const { ray, blocked, distance } = riflePath(run, sentinel, target)
+	const { ray, blocked, distance } = riflePath(run, sentinel, target, 0, stance)
 	return !blocked && distance > ray.origin.distanceTo(target)
+}
+
+/** Whether a walking sentinel could fire from here, or from a short step back.
+ * It is judged as if already facing the player. Using the current yaw makes the
+ * answer change with every turn, which traps the sentinel beside crates. The
+ * space on both sides of the rifle allows for sway once it is raised.
+ */
+function roomToFire(
+	run: Run,
+	sentinel: Sentinel,
+	towards: Vector3,
+	retreat?: Vector3,
+) {
+	const { broken } = sentinel
+	const position = sentinel.position.clone()
+	if (retreat) position.addScaledVector(retreat, -0.3)
+	const yaw = Math.atan2(towards.x, towards.z)
+	return [-0.08, 0.08].every((sway) =>
+		clearShot(run, sentinel, { position, yaw: yaw + sway, broken }),
+	)
 }
 
 /** The laser, tracer and damage calculation all use this exact clipped segment. */
@@ -446,9 +474,12 @@ function advanceSentinel(run: Run, sentinel: Sentinel, dt: number) {
 	}
 	if (state === 'walk') {
 		heading(sentinel.position, run.player, step)
-		const clear = clearShot(run, sentinel)
-		// Hold a useful firing distance, and give ground when crowded.
-		const pace = !clear || distance > 6 ? 1.75 : distance < 3 ? -0.9 : 0
+		const clear = roomToFire(run, sentinel, towards)
+		// Hold a useful firing distance, and give ground when crowded, unless
+		// backing away would put a crate in front of the rifle.
+		let pace = !clear || distance > 6 ? 1.75 : 0
+		if (clear && distance < 3 && roomToFire(run, sentinel, towards, step))
+			pace = -0.9
 		const facing = turn(sentinel, clear ? towards : step, dt * 3.4 * rate)
 		if (facing < 1) walk(run, sentinel, pace * rate, dt, step.x, step.z)
 		if (
@@ -563,7 +594,7 @@ for (const side of [-1, 1]) {
 const sphere = new Sphere()
 const contact = new Vector3()
 
-function disarmed(robot: Sentinel, side: 'left' | 'right') {
+function disarmed(robot: Pick<Sentinel, 'broken'>, side: 'left' | 'right') {
 	return robot.broken.has(`${side}Arm`) || robot.broken.has(`${side}Hand`)
 }
 
