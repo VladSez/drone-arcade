@@ -56,7 +56,7 @@
 		<main id="menu">
 			<header>
 				<div class="kicker">
-					<i></i> DEPOT 07 <span></span> <b id="mode">SURVIVAL</b>
+					<i></i> DEPOT 07 <span></span> <b id="mode"></b>
 				</div>
 				<div class="tools">
 					<button id="sound" aria-label="Mute" title="Sound (M)">
@@ -76,20 +76,6 @@
 				</div>
 			</header>
 			<div class="panel">
-				<div class="status victory">
-					<svg viewBox="0 0 24 24" aria-hidden="true">
-						<circle cx="12" cy="12" r="10" />
-						<path d="m7 12 3 3 7-7" />
-					</svg>
-					Extraction confirmed
-				</div>
-				<div class="status defeat">
-					<svg viewBox="0 0 24 24" aria-hidden="true">
-						<circle cx="12" cy="12" r="10" />
-						<path d="m8 8 8 8m0-8-8 8" />
-					</svg>
-					Operator down
-				</div>
 				<h1 id="title">DEAD <em>AIR</em></h1>
 				<p id="brief">
 					Restore power. Survive the machines.<br />Escape through Gate 07.
@@ -197,8 +183,25 @@
 			</footer>
 		</main>
 		<dialog id="guide">
-			<div class="kicker"><i></i> FIELD GUIDE</div>
-			<h2>Get out alive</h2>
+			<h2>Controls</h2>
+			<dl>
+				<dt>Move / sprint</dt>
+				<dd>W A S D / Shift</dd>
+				<dt>Jump</dt>
+				<dd>Space</dd>
+				<dt>Look</dt>
+				<dd>Mouse / arrows</dd>
+				<dt>Fire / aim</dt>
+				<dd>Left / right click</dd>
+				<dt>Reload / power box</dt>
+				<dd>R / hold E</dd>
+				<dt>Pause / restart</dt>
+				<dd>Esc or P / then R</dd>
+				<dt>Sound / fullscreen</dt>
+				<dd>M / F</dd>
+				<dt>Bodycam on / off</dt>
+				<dd>B</dd>
+			</dl>
 			<p>
 				Hold E beside both power boxes. Survive 22 seconds, then reach gate 07.
 				Orange cases contain four shells each. Two green medkits restore 35
@@ -218,24 +221,6 @@
 				diving drones. Shoot wreckage to break it apart. Clear a group to earn a
 				shell for every enemy after the first.
 			</p>
-			<dl>
-				<dt>Move / sprint</dt>
-				<dd>W A S D / Shift</dd>
-				<dt>Jump</dt>
-				<dd>Space</dd>
-				<dt>Look</dt>
-				<dd>Mouse / arrows</dd>
-				<dt>Fire / aim</dt>
-				<dd>Left / right click</dd>
-				<dt>Reload / power box</dt>
-				<dd>R / hold E</dd>
-				<dt>Pause / restart</dt>
-				<dd>Esc or P / then R</dd>
-				<dt>Sound / fullscreen</dt>
-				<dd>M / F</dd>
-				<dt>Bodycam on / off</dt>
-				<dd>B</dd>
-			</dl>
 			<form method="dialog"><button>Back</button></form>
 		</dialog>
 		<section id="briefing" aria-labelledby="goal" hidden>
@@ -248,19 +233,6 @@
 					Machines are hunting you. Restore the power and escape through the
 					gate.
 				</p>
-				<a
-					class="source"
-					href="https://github.com/VladSez/drone-arcade"
-					target="_blank"
-					rel="noopener"
-					title="Source code on GitHub"
-				>
-					<svg viewBox="0 0 24 24" aria-hidden="true">
-						<path
-							d="M9 19c-5 1.5-5-2.5-7-3m14 6v-3.9a3.4 3.4 0 0 0-.9-2.6c3.1-.4 6.4-1.5 6.4-7A5.4 5.4 0 0 0 20 4.8 5 5 0 0 0 19.9 1S18.7.7 16 2.5a13.4 13.4 0 0 0-7 0C6.3.7 5.1 1 5.1 1A5 5 0 0 0 5 4.8a5.4 5.4 0 0 0-1.5 3.7c0 5.5 3.3 6.7 6.4 7A3.4 3.4 0 0 0 9 18.1V22"
-						/></svg
-					>GitHub
-				</a>
 			</header>
 			<div class="orders">
 				<ol>
@@ -305,7 +277,10 @@
 			<div id="markers"></div>
 			<div id="threat"></div>
 			<div id="reticle"></div>
-			<div id="prompt"><span id="hint"></span> <kbd id="hint-key">E</kbd></div>
+			<div id="prompt">
+				<span id="hint"></span> <kbd id="hint-key"></kbd>
+				<span id="hint-end"></span>
+			</div>
 			<div id="death" hidden>
 				<strong>You died</strong>
 				<span id="killer"></span>
@@ -320,7 +295,7 @@
 			</div>
 			<div id="vitals">HP <strong id="health"></strong></div>
 			<div id="ammo">
-				<span>PUMP 12</span><strong id="shells"></strong> /
+				<strong id="shells"></strong> /
 				<span id="reserve"></span>
 			</div>
 		</section>
