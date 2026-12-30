@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js'
-import { scanned, texture } from './materials.ts'
+import { asset, scanned, texture } from './materials.ts'
 import { dirtyGlass } from './glass.ts'
 import { Reflector } from 'three/addons/objects/Reflector.js'
 import { box, combine, cylinder, line } from './models.ts'
@@ -117,10 +117,10 @@ export async function makeDepot(
 	onDownload?: (share: number) => void,
 ) {
 	const [response, floorResponse, skyline] = await Promise.all([
-		fetch('/bounce.bin'),
-		fetch('/ground.bin'),
+		fetch(asset('bounce.bin')),
+		fetch(asset('ground.bin')),
 		new HDRLoader().loadAsync(
-			'/materials/industrial_sunset.hdr',
+			asset('materials/industrial_sunset.hdr'),
 			({ loaded, total }) => total && onDownload?.(loaded / total),
 		),
 	])
@@ -181,7 +181,7 @@ export async function makeDepot(
 		side: T.DoubleSide,
 	})
 	const glass = new T.Group()
-	const grime = texture('/concrete_layers_02.jpg')
+	const grime = texture('concrete_layers_02.jpg')
 	const windowGlass = dirtyGlass(grime, skyline, false)
 	const skylight = dirtyGlass(grime, skyline, true)
 	const floorMaps = scanned('concrete_floor_damaged_01', 4, 6)
@@ -229,7 +229,7 @@ export async function makeDepot(
 		panel.castShadow = side !== 1
 		wall.add(panel)
 		const plaster = material.clone()
-		plaster.map = texture('/materials/plaster.png', width / 12, 1, true)
+		plaster.map = texture('materials/plaster.png', width / 12, 1, true)
 		const skirt = new T.PlaneGeometry(width, 4)
 		// The paint spans just the lower four metres. Retain the full wall UVs
 		// for its baked illumination and tile only the paint.

@@ -12,12 +12,12 @@ const RUBBER = new T.MeshStandardMaterial({
 	roughness: 0.81,
 })
 const BRASS = new T.MeshStandardMaterial({
-	map: texture('/materials/bluing.png'),
+	map: texture('materials/bluing.png'),
 	color: new T.Color(3.65, 2.1, 0.65),
 	roughness: 0.36,
 	metalness: 0.89,
 	envMapIntensity: 1.55,
-	bumpMap: texture('/materials/bluing.png'),
+	bumpMap: texture('materials/bluing.png'),
 	bumpScale: 0.00007,
 })
 const RED = new T.MeshStandardMaterial({ color: 0x9b2116, roughness: 0.42 })
