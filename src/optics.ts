@@ -67,11 +67,11 @@ const FINISH = `
 		return max(.29,1.-sum*.195);
 	}
 	void main(){
-		bool front=texture2D(weaponDepth,coord).r<.99999;
+		vec4 foreground=texture2D(weapon,coord);
 		vec3 color;
-		if(front){
+		if(foreground.a==1.){
 			vec3 p=unproject(weaponDepth,inverseSight,coord);
-			color=texture2D(weapon,coord).rgb*occlusion(weaponDepth,inverseSight,p,.058);
+			color=foreground.rgb*occlusion(weaponDepth,inverseSight,p,.058);
 		}else{
 			vec3 p=unproject(depthMap,inverseProjection,coord);
 			color=texture2D(frame,coord).rgb*occlusion(depthMap,inverseProjection,p,.85);
@@ -84,6 +84,8 @@ const FINISH = `
 				total+=w;
 			}
 			color+=air/total;
+			// The resolved foreground already includes sample coverage.
+			color=foreground.rgb+color*(1.-foreground.a);
 		}
 		gl_FragColor=vec4(color,1.);
 	}`
@@ -177,6 +179,12 @@ export function makeOptics(
 ) {
 	const target = hdrTarget()
 	const gun = hdrTarget()
+	const gl = renderer.getContext()
+	const canSmoothGun =
+		gl instanceof WebGL2RenderingContext &&
+		gl
+			.getInternalformatParameter(gl.RENDERBUFFER, gl.RGBA16F, gl.SAMPLES)
+			.includes(4)
 	const volume = new T.WebGLRenderTarget(1, 1, {
 		type: T.HalfFloatType,
 		depthBuffer: false,
@@ -225,6 +233,9 @@ export function makeOptics(
 	scene.add(quad)
 	function resize(width: number, height: number) {
 		target.setSize(width, height)
+		// Smooth subpixel thread and metal edges without a full-resolution
+		// multisample buffer on high-density displays.
+		gun.samples = canSmoothGun && width * height <= 2_100_000 ? 4 : 0
 		gun.setSize(width, height)
 		volume.setSize(Math.ceil(width / 2), Math.ceil(height / 2))
 		combined.setSize(width, height)

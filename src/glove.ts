@@ -8,14 +8,14 @@ function twill() {
 	const pixels = new Uint8Array(size * size * 4)
 	for (let y = 0; y < size; y++) {
 		for (let x = 0; x < size; x++) {
-			const warp = Math.cos((x * Math.PI) / 2)
-			const weft = Math.cos((y * Math.PI) / 2)
-			const over = Math.sin(((x + y) * Math.PI) / 8)
+			const warp = Math.cos((x * Math.PI) / 4)
+			const weft = Math.cos((y * Math.PI) / 4)
+			const over = Math.sin(((x + y) * Math.PI) / 16)
 			const fibre = T.MathUtils.seededRandom() - 0.5
 			const wear =
-				Math.sin(((x + 2 * y) * Math.PI) / 64) * Math.cos((y * Math.PI) / 16)
+				Math.sin(((x + 2 * y) * Math.PI) / 64) * Math.cos((y * Math.PI) / 32)
 			const height =
-				172 + 37 * (over > 0 ? warp : weft) + 18 * over + 35 * fibre + 9 * wear
+				157 + 38 * (over > 0 ? warp : weft) + 22 * over + 48 * fibre + 13 * wear
 			const i = 4 * (y * size + x)
 			pixels[i] = pixels[i + 1] = pixels[i + 2] = height
 			pixels[i + 3] = 255
@@ -32,28 +32,33 @@ function twill() {
 }
 
 const WEAVE = twill()
-const FABRIC = new T.MeshStandardMaterial({
-	color: 0x515659,
+const FABRIC = new T.MeshPhysicalMaterial({
+	color: 0x626568,
+	sheen: 0.38,
+	sheenColor: 0x8c949d,
+	sheenRoughness: 0.86,
 	map: WEAVE,
 	bumpMap: WEAVE,
-	bumpScale: 0.00052,
+	bumpScale: 0.00032,
 	roughness: 0.88,
 })
 const CANVAS = FABRIC.clone()
-CANVAS.color.setHex(0x625e49)
+CANVAS.color.setHex(0x6d6952)
+CANVAS.sheenColor.setHex(0xafa384)
 const LEATHER = new T.MeshStandardMaterial({
 	...scanned('fabric_leather_01'),
-	color: new T.Color(0.36, 0.78, 1.04),
-	roughness: 0.83,
-	normalScale: new T.Vector2(1.25, 1.25),
+	color: new T.Color(0.54, 1.06, 1.37),
+	roughness: 0.92,
+	normalScale: new T.Vector2(2.1, 2.1),
 })
 const GUARD = new T.MeshStandardMaterial({
-	color: 0x2a2c2d,
-	roughness: 0.53,
+	color: 0x414442,
+	roughness: 0.76,
+	roughnessMap: WEAVE,
 	bumpMap: WEAVE,
-	bumpScale: 0.000075,
+	bumpScale: 0.00015,
 })
-const THREAD = new T.MeshStandardMaterial({ color: 0xafa688, roughness: 1 })
+const THREAD = new T.MeshStandardMaterial({ color: 0xb6a988, roughness: 1 })
 
 // Cross-sections in millimetres, from the fingertip towards the wrist.
 type Section = [
@@ -64,44 +69,80 @@ type Section = [
 	heightRadius: number,
 ]
 
-function panel(parent: T.Group, material: T.Material, sections: Section[]) {
+const SIDES = 40
+
+function panel(
+	parent: T.Group,
+	material: T.Material,
+	sections: Section[],
+	leatherCut = 0,
+) {
 	const geometry = new T.BufferGeometry()
 	const positions = []
 	const uv = []
 	const indices = []
-	const sides = 32
+	const leather = material === LEATHER
+	const radius = Math.max(...sections.map((section) => section[3]))
+	const repeats = Math.max(1, Math.round((2 * Math.PI * radius) / 120))
 	for (const [j, [z, x, y, w, h]] of sections.entries()) {
-		for (let i = 0; i <= sides; i++) {
-			const a = (i * Math.PI * 2) / sides
+		for (let i = 0; i <= SIDES; i++) {
+			const a = (i * Math.PI * 2) / SIDES
+			// Stagger folds around the joint so the compressed leather bunches on one side.
+			const fold = leather
+				? Math.sin(2 * a + leatherCut + z * 0.16) * Math.min(1, w / 15)
+				: 0
 			positions.push(
-				(x + w * Math.cos(a)) / 1000,
-				(y + h * Math.sin(a)) / 1000,
-				z / 1000,
+				(x + (w + 0.54 * fold) * Math.cos(a)) / 1000,
+				(y + (h + 0.44 * fold) * Math.sin(a)) / 1000,
+				(z + 1.4 * fold) / 1000,
 			)
-			uv.push(i / sides + 0.12, z / 120)
+			// Sample a different cut on each finger, away from the seam in the scan.
+			if (leather)
+				uv.push(0.3 + (i / SIDES) * 0.65, z / 165 + leatherCut * 0.21)
+			else uv.push((i / SIDES) * repeats + 0.12, z / 120)
 			if (!i || !j) continue
-			const k = j * (sides + 1) + i
-			indices.push(k - sides - 2, k - sides - 1, k, k - sides - 2, k, k - 1)
+			const k = j * (SIDES + 1) + i
+			indices.push(k - SIDES - 2, k - SIDES - 1, k, k - SIDES - 2, k, k - 1)
 		}
 	}
 	geometry.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
 	geometry.setAttribute('uv', new T.Float32BufferAttribute(uv, 2))
 	geometry.setIndex(indices)
-	geometry.computeVertexNormals()
+	smoothPanel(geometry)
 	parent.add(new T.Mesh(geometry, material))
 	return geometry
 }
 
-function seam(group: T.Group, points: [number, number, number][]) {
-	line(group, GUARD, points, 0.0012)
+function smoothPanel(geometry: T.BufferGeometry) {
+	geometry.computeVertexNormals()
+	// The two copies of the texture seam should catch the same highlights.
+	const normal = geometry.attributes.normal
+	const average = new T.Vector3()
+	const other = new T.Vector3()
+	for (let i = 0; i < normal.count; i += SIDES + 1) {
+		average
+			.fromBufferAttribute(normal, i)
+			.add(other.fromBufferAttribute(normal, i + SIDES))
+			.normalize()
+		normal.setXYZ(i, average.x, average.y, average.z)
+		normal.setXYZ(i + SIDES, average.x, average.y, average.z)
+	}
+}
+
+function seam(
+	group: T.Group,
+	points: [number, number, number][],
+	offset = -0.00115,
+) {
+	line(group, GUARD, points, 0.00093)
 	const path = new T.CatmullRomCurve3(points.map((p) => new T.Vector3(...p)))
-	const count = Math.floor(path.getLength() / 0.006)
+	const count = Math.floor(path.getLength() / 0.005)
 	for (let i = 0; i < count; i++) {
 		const start = path.getPointAt(i / count)
-		const end = path.getPointAt((i + 0.58) / count)
-		start.x -= 0.00115
-		end.x -= 0.00115
-		line(group, THREAD, [start.toArray(), end.toArray()], 0.00076)
+		const end = path.getPointAt((i + 0.68) / count)
+		start.x += offset
+		end.x += offset
+		line(group, THREAD, [start.toArray(), end.toArray()], 0.00071)
 	}
 }
 
@@ -127,32 +168,51 @@ function forearm() {
 		const fold =
 			1 +
 			(0.074 * Math.sin(a * 6 + z * 23) + 0.05 * Math.cos(a * 4 - z * 36)) *
-				Math.min(z * 24, 1)
+				Math.min(z * 24, 1) +
+			0.022 * Math.sin(z * 155 + 3 * Math.cos(a * 3 + z * 5))
 		const offset =
 			(Math.sin(a * 3 + z * 11) * 0.013 + Math.cos(a * 2 - z * 12) * 0.009) *
 			Math.min(z * 14, 1)
 		vertex.setXYZ(i, vertex.getX(i) * fold, vertex.getY(i) * fold, z + offset)
-		uv.setX(i, uv.getX(i) * 4)
+		uv.setX(i, uv.getX(i) * 1.14)
 	}
-	geometry.computeVertexNormals()
+	smoothPanel(geometry)
+	// Follow the fabric folds with a double topstitched seam.
+	for (const column of [10, 11]) {
+		const points: [number, number, number][] = []
+		for (let row = 2; row <= 62; row++) {
+			const i = row * (SIDES + 1) + column
+			points.push([
+				vertex.getX(i) * 1.004,
+				vertex.getY(i) * 1.004,
+				vertex.getZ(i),
+			])
+		}
+		seam(sleeve, points)
+	}
 	// Neoprene cuff, bound edges and a webbing closure.
 	cylinder(sleeve, LEATHER, 0, 0, -0.021, 0.064, 0.063).rotation.x = Math.PI / 2
 	for (const z of [-0.05, -0.04, -0.008, 0.007])
 		ring(sleeve, GUARD, 0, 0, z, 0.064, 0.002)
-	cylinder(sleeve, FABRIC, 0, 0, -0.024, 0.066, 0.031).rotation.x = Math.PI / 2
-	for (let i = 0; i < 60; i++) {
-		const a = (i * Math.PI) / 30
-		box(
-			sleeve,
-			THREAD,
-			Math.cos(a) * 0.066,
-			Math.sin(a) * 0.066,
-			-0.013,
-			0.0014,
-			0.0042,
-			0.001,
-		).rotation.z = a
-	}
+	const band = cylinder(sleeve, FABRIC, 0, 0, -0.024, 0.066, 0.031, 64)
+	band.rotation.x = Math.PI / 2
+	const bandUv = band.geometry.attributes.uv
+	for (let i = 0; i < bandUv.count; i++)
+		bandUv.setXY(i, bandUv.getX(i) * 3, bandUv.getY(i) * 0.25)
+	for (const z of [-0.035, -0.013])
+		for (let i = 0; i < 60; i++) {
+			const a = (i * Math.PI) / 30
+			box(
+				sleeve,
+				THREAD,
+				Math.cos(a) * 0.0662,
+				Math.sin(a) * 0.0662,
+				z,
+				0.0014,
+				0.0042,
+				0.001,
+			).rotation.z = a
+		}
 	const strap = new T.Group()
 	strap.rotation.z = 0.12
 	box(strap, GUARD, 0, 0.066, -0.024, 0.066, 0.012, 0.037, 0.005)
@@ -194,30 +254,48 @@ function finger(index: number) {
 	const length = [1, 1.055, 1, 0.87][index]
 	const digit = new T.Group()
 	digit.rotation.y = Math.PI / 2
-	panel(digit, LEATHER, [
-		[-25, 0, 0, 2, 2],
-		[-16, 0, 0, 16, 15],
-		[-1, 0, 0, 18, 19],
-		[7, 0, 0, 17, 20],
-		[23, 0, 1, 16, 18],
-		[36, 0, 2, 16, 17],
-		[40, 0, 3, 15, 16],
-		[44, 0, 3, 16, 18],
-		[49, 0, 3, 15, 16],
-		[58, 0, 4, 16, 17],
-		[69, 0, 4, 16, 18],
-		[77, 0, 6, 14, 14],
-		[84, 0, 6, 1, 1],
+	panel(
+		digit,
+		LEATHER,
+		[
+			[-25, 0, 0, 2, 2],
+			[-16, 0, 0, 16, 15],
+			[-1, 0, 0, 18, 19],
+			[7, 0, 0, 17, 20],
+			[23, 0, 1, 16, 18],
+			[32, 0, 2, 15, 16],
+			[38, 0, 2, 15, 16],
+			[42, 0, 3, 15.8, 17],
+			[45, 0, 3, 14.6, 15],
+			[48, 0, 3, 15.7, 17],
+			[51, 0, 3, 14.5, 15],
+			[56, 0, 4, 15.6, 16],
+			[62, 0, 4, 16, 17],
+			[69, 0, 4, 16, 18],
+			[77, 0, 6, 14, 14],
+			[84, 0, 6, 1, 1],
+		],
+		index + 1,
+	)
+	// Flexible gusset between the leather palm and the moulded knuckle guard.
+	panel(digit, FABRIC, [
+		[1, -10, -6, 3, 5],
+		[9, -11, -6, 6, 9],
+		[24, -11, -5, 6, 10],
+		[35, -10, -3, 6, 10],
+		[44, -10, 0, 6, 9],
+		[55, -10, 0, 6, 8],
+		[66, -10, 0, 4, 5],
 	])
 	box(digit, GUARD, 0, -0.016, 0.018, 0.027, 0.014, 0.04, 0.006)
 	for (const z of [0.009, 0.017, 0.025])
 		box(digit, FABRIC, 0, -0.023, z, 0.022, 0.002, 0.003, 0.001)
 	seam(digit, [
-		[-0.017, 0, 0],
-		[-0.016, 0, 0.022],
-		[-0.016, 0.002, 0.038],
-		[-0.016, 0.003, 0.055],
-		[-0.016, 0.003, 0.068],
+		[-0.017, 0.004, 0],
+		[-0.0155, 0.003, 0.022],
+		[-0.014, 0.006, 0.038],
+		[-0.0146, 0.006, 0.055],
+		[-0.016, 0.006, 0.068],
 	])
 	combine(digit)
 	finger.add(digit)
@@ -225,41 +303,48 @@ function finger(index: number) {
 	tip.position.set(0.069, 0.004, 0)
 	const pad = new T.Group()
 	pad.rotation.y = Math.PI / 2
-	panel(pad, LEATHER, [
-		[-12, 0, 0, 3, 4],
-		[0, 0, 0, 16, 17],
-		[19, 0, 0, 15, 16],
-		[24, 0, 1, 14, 14],
-		[38, 0, 5, 15, 15],
-		[50, 0, 9, 13, 12],
-		[56, 0, 10, 8, 8],
-		[58, 0, 10, 0, 0],
-	])
+	panel(
+		pad,
+		LEATHER,
+		[
+			[-12, 0, 0, 3, 4],
+			[0, 0, 0, 16, 17],
+			[19, 0, 0, 15, 16],
+			[24, 0, 1, 13, 14],
+			[27, 0, 2, 14, 14],
+			[30, 0, 3, 13, 13],
+			[35, 0, 5, 14, 14],
+			[42, 0, 7, 14, 14],
+			[49, 0, 8, 12.5, 12],
+			[54, 0, 9, 9, 9],
+			[57, 0, 10, 5, 5],
+			[58, 0, 10, 0, 0],
+		],
+		index + 1.5,
+	)
 	panel(pad, GUARD, [
-		[-6, 0, -7, 4, 6],
-		[1, 0, -8, 13, 12],
+		[-8, 0, -7, 5, 6],
+		[-3, 0, -8, 11, 11],
+		[3, 0, -8, 14, 13],
 		[12, 0, -9, 14, 12],
-		[20, 0, -8, 12, 10],
-		[23, 0, -6, 9, 7],
+		[18, 0, -8, 13, 11],
+		[22, 0, -6, 11, 9],
+		[25, 0, -5, 5, 6],
 	])
 	for (const z of [0.004, 0.011, 0.018])
-		box(pad, FABRIC, 0, -0.019, z, 0.014, 0.004, 0.003, 0.001)
-	line(
-		pad,
-		FABRIC,
-		[
-			[-0.014, 0, 0.003],
-			[-0.014, 0.002, 0.026],
-			[-0.015, 0.005, 0.038],
-			[-0.012, 0.009, 0.05],
-			[0, 0.01, 0.057],
-		],
-		0.0012,
-	)
+		box(pad, FABRIC, 0, -0.019, z, 0.017, 0.006, 0.003, 0.0014)
+	seam(pad, [
+		[-0.016, 0, 0.003],
+		[-0.015, 0.001, 0.016],
+		[-0.013, 0.003, 0.026],
+		[-0.0138, 0.006, 0.038],
+		[-0.0118, 0.009, 0.05],
+		[0, 0.01, 0.057],
+	])
 	combine(pad)
 	tip.add(pad)
 	finger.add(tip)
-	finger.scale.setScalar(length)
+	finger.scale.set(length, length, [1, 1.02, 0.96, 0.86][index])
 	return { finger, tip }
 }
 
@@ -286,11 +371,17 @@ export function makeGlove() {
 		[3, 0, 0, 11, 10],
 		[10, -1, 0, 19, 17],
 		[21, -2, -1, 22, 20],
+		[33, -3, -3, 21, 20],
 		[39, -3, -5, 22, 21],
+		[43, -4, -7, 21, 21],
 		[46, -4, -8, 20, 19],
 		[50, -5, -10, 22, 21],
+		[54, -6, -12, 21, 20],
 		[58, -6, -14, 23, 23],
+		[62, -7, -17, 22, 22],
+		[67, -8, -20, 24, 26],
 		[74, -9, -25, 26, 29],
+		[86, -11, -36, 28, 34],
 		[92, -12, -42, 29, 37],
 		[112, -14, -65, 34, 41],
 		[144, -22, -99, 38, 38],
@@ -304,36 +395,50 @@ export function makeGlove() {
 		[42, -6, 3, 16, 12],
 		[44, -6, 1, 8, 6],
 	])
-	for (let i = 0; i < 3; i++) {
-		box(
-			hand,
-			GUARD,
-			-0.007 - i * 0.002,
-			0.009 - i * 0.0038,
-			0.054 + i * 0.007,
-			0.026,
-			0.006,
-			0.005,
-			0.002,
-		).rotation.set(0.51, 0, 0.11)
+	// The rubber ribs wrap over the flex joint and tuck under the leather.
+	for (const [z, x, y, r] of [
+		[54, -6, -12, 21],
+		[61, -7, -16, 22],
+		[68, -8, -21, 25],
+	]) {
+		const arc: [number, number, number][] = []
+		for (let i = -3; i <= 3; i++) {
+			const a = i * 0.29
+			const radius = Math.abs(i) === 3 ? r - 4 : r
+			arc.push([
+				(x + Math.sin(a) * radius) / 1000,
+				(y + Math.cos(a) * radius) / 1000,
+				z / 1000,
+			])
+		}
+		line(hand, GUARD, arc, 0.0025)
 	}
-	seam(hand, [
-		[-0.019, 0, 0.011],
-		[-0.024, -0.003, 0.027],
-		[-0.025, -0.009, 0.046],
-		[-0.03, -0.016, 0.059],
-		[-0.036, -0.028, 0.076],
-		[-0.042, -0.045, 0.094],
-		[-0.049, -0.064, 0.112],
-		[-0.06, -0.092, 0.143],
-	])
-	seam(hand, [
-		[-0.035, -0.081, 0.044],
-		[-0.044, -0.087, 0.078],
-		[-0.052, -0.094, 0.106],
-		[-0.063, -0.107, 0.128],
-		[-0.075, -0.113, 0.154],
-	])
+	seam(
+		hand,
+		[
+			[0.017, 0.006, 0.012],
+			[0.0175, 0.008, 0.026],
+			[0.015, 0.003, 0.043],
+			[0.015, -0.004, 0.058],
+			[0.016, -0.02, 0.076],
+			[0.016, -0.036, 0.092],
+			[0.018, -0.056, 0.112],
+			[0.015, -0.089, 0.143],
+		],
+		0.00115,
+	)
+	seam(
+		hand,
+		[
+			[0.034, -0.077, 0.033],
+			[0.037, -0.068, 0.051],
+			[0.04, -0.07, 0.079],
+			[0.04, -0.075, 0.105],
+			[0.031, -0.084, 0.127],
+			[0.023, -0.096, 0.152],
+		],
+		0.00115,
+	)
 	// Flexible reinforcement over the base of the thumb.
 	const patch = new T.Group()
 	patch.position.set(-0.026, -0.021, 0.104)
@@ -346,11 +451,24 @@ export function makeGlove() {
 			0,
 			0.019 - i * 0.019,
 			0.005,
-			0.034 - i * 0.003,
-			0.015,
-			0.01,
-			0.005,
+			0.033 - i * 0.003,
+			0.014,
+			0.009,
+			0.004,
 		)
+		for (const offset of [-0.002, 0.002]) {
+			box(
+				patch,
+				FABRIC,
+				0,
+				0.019 - i * 0.019 + offset,
+				0.0094,
+				0.024 - i * 0.003,
+				0.0013,
+				0.0008,
+				0.0004,
+			)
+		}
 	}
 	for (const side of [-1, 1]) {
 		for (let i = 0; i < 10; i++)
