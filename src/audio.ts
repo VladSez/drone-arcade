@@ -1,10 +1,27 @@
+import { clearPath } from './arena.ts'
+import {
+	type Point,
+	type SoundOptions,
+	makeAudio,
+	occlusionBetween,
+} from './spatial.ts'
+
 let context: AudioContext | undefined
+let sound: ReturnType<typeof makeAudio>
+/** Synthesized stand-ins play here, without a position. */
 let output: GainNode
 let noise: AudioBuffer
 let motor: OscillatorNode
 let hum: GainNode
-let direction: StereoPannerNode
 let muted = false
+/** Matches the measured level of the stereo mix this replaced. */
+const LOUDNESS = 0.68
+
+/** Echo added to recordings made without any. The others already hold a hall. */
+const DRY = 0.3
+/** Muffles threats behind cover without hiding them. */
+const COVERED = 0.6
+const ears = { x: 0, y: 0, z: 0 }
 
 // Recording volumes, set to sit level with the synthesized sounds they replace.
 const SHOTGUN = 1.9
@@ -15,9 +32,6 @@ const RIFLE = 0.9
 
 /** Recordings by name, each with a few takes: sounds/rifle-shot-2.wav. */
 const recordings = new Map<string, Promise<ArrayBuffer>[]>()
-const takes = new Map<string, AudioBuffer[]>()
-const lastTake = new Map<string, AudioBuffer>()
-const levels = new WeakMap<AudioBuffer, number>()
 const files = import.meta.glob<string>(
 	['../sounds/*.wav', '../sounds/combat-loop.mp3'],
 	{
@@ -37,22 +51,13 @@ for (const [path, url] of Object.entries(files)) {
 	recordings.set(name, [...(recordings.get(name) ?? []), data])
 }
 
-/** Takes are recorded at different volumes; even out their loudest moments. */
-function level(buffer: AudioBuffer) {
-	const samples = buffer.getChannelData(0)
-	const step = Math.floor(buffer.sampleRate * 0.1)
-	const sums: number[] = []
-	for (let i = 0; i < samples.length; i++) {
-		const index = Math.floor(i / step)
-		sums[index] = (sums[index] ?? 0) + samples[i] ** 2
+/** Overdrive adds overtones to deep bass, so laptop speakers can play it. */
+function overdrive(buffer: AudioBuffer, drive: number) {
+	for (let c = 0; c < buffer.numberOfChannels; c++) {
+		const samples = buffer.getChannelData(c)
+		for (let i = 0; i < samples.length; i++)
+			samples[i] = Math.tanh(drive * samples[i])
 	}
-	let loudest = 0
-	for (let i = 0; i < sums.length; i++)
-		loudest = Math.max(
-			loudest,
-			sums[i] + (sums[i + 1] ?? 0) + (sums[i + 2] ?? 0),
-		)
-	return 0.15 / Math.max(0.03, Math.sqrt(loudest / (step * 3)))
 }
 
 function decode(audio: AudioContext) {
@@ -61,8 +66,8 @@ function decode(audio: AudioContext) {
 			data
 				.then((bytes) => audio.decodeAudioData(bytes))
 				.then((buffer) => {
-					levels.set(buffer, level(buffer))
-					takes.set(name, [...(takes.get(name) ?? []), buffer])
+					if (name === 'heartbeat-loop') overdrive(buffer, 6)
+					sound.add(name, buffer)
 				})
 				.catch((error) => console.warn('Sound not loaded: ' + name, error))
 		}
@@ -73,73 +78,30 @@ function decode(audio: AudioContext) {
 export function play(
 	name: string,
 	volume: number,
-	{ cutoff = 20000, pan = 0, delay = 0, last = Infinity } = {},
+	{ at, ...options }: SoundOptions = {},
 ) {
-	const all = takes.get(name)
-	if (!context || !all) return false
-	const fresh = all.filter((take) => take !== lastTake.get(name))
-	const choices = fresh.length ? fresh : all
-	const take = choices[Math.floor(Math.random() * choices.length)]
-	lastTake.set(name, take)
-	const source = context.createBufferSource()
-	source.buffer = take
-	source.playbackRate.value = 0.96 + Math.random() * 0.08
-	const filter = context.createBiquadFilter()
-	filter.type = 'lowpass'
-	filter.frequency.value = cutoff
-	const gain = context.createGain()
-	gain.gain.value = volume * (levels.get(take) ?? 1)
-	const panner = context.createStereoPanner()
-	panner.pan.value = pan
-	source.connect(filter).connect(gain).connect(panner).connect(output)
-	source.start(
-		context.currentTime + delay,
-		// Keep only the last seconds of a recording that builds to its end.
-		Math.max(0, take.duration - last),
-	)
-	return true
+	if (!context) return false
+	return sound.play(name, {
+		volume,
+		at,
+		reach: 1,
+		wet: 0,
+		occlusion: at && hidden(at),
+		...options,
+	})
 }
 
-const loops = new Map<
-	string,
-	{ source: AudioBufferSourceNode; gain: GainNode; panner: StereoPannerNode }
->()
+function hidden(at: Point) {
+	return COVERED * occlusionBetween(ears, at, clearPath)
+}
 
-/** Sets the volume of a continuous recording, or returns false if there is none. */
-function loop(
-	name: string,
-	volume: number,
-	{ pan = 0, rate = 1, fade = 0.08, drive = 0 } = {},
-) {
-	const take = takes.get(name)?.[0]
-	if (!context || !take) return false
-	let playing = loops.get(name)
-	if (!playing) {
-		const source = context.createBufferSource()
-		source.buffer = take
-		source.loop = true
-		const gain = context.createGain()
-		gain.gain.value = 0
-		const panner = context.createStereoPanner()
-		if (drive) {
-			const shaper = context.createWaveShaper()
-			shaper.curve = Float32Array.from({ length: 1025 }, (_, i) =>
-				Math.tanh(drive * (i / 512 - 1)),
-			)
-			source.connect(shaper).connect(gain)
-		} else source.connect(gain)
-		gain.connect(panner).connect(output)
-		source.start()
-		playing = { source, gain, panner }
-		loops.set(name, playing)
-	}
-	const now = context.currentTime
-	// Overdrive already evens out the volume.
-	const target = volume * (drive ? 1 : (levels.get(take) ?? 1))
-	playing.gain.gain.setTargetAtTime(target, now, fade)
-	playing.panner.pan.setTargetAtTime(pan, now, 0.05)
-	playing.source.playbackRate.setTargetAtTime(rate, now, 0.05)
-	return true
+/** Moves the player's ears. Call once a frame. */
+export function hear(position: Point, forward: Point) {
+	if (!context) return
+	ears.x = position.x
+	ears.y = position.y
+	ears.z = position.z
+	sound.listen(position, forward)
 }
 
 /**
@@ -147,13 +109,21 @@ function loop(
  * With low health it drops back behind a racing heartbeat.
  */
 export function surroundings(alive: boolean, hurt: boolean) {
-	loop('depot-loop', 0.3)
-	loop('combat-loop', !alive ? 0 : hurt ? 0.4 : 0.9, {
+	if (!context) return
+	sound.loop('depot-loop', { volume: 0.3, bus: 'ambience' })
+	sound.loop('combat-loop', {
+		volume: !alive ? 0 : hurt ? 0.4 : 0.9,
+		bus: 'music',
 		fade: alive && !hurt ? 0.1 : 0.4,
 	})
-	// The beat is nearly all deep bass. Overdrive adds overtones that laptop
-	// speakers can play.
-	loop('heartbeat-loop', alive && hurt ? 0.8 : 0, { rate: 1.15, drive: 6 })
+	const beat = sound.takes('heartbeat-loop')?.[0]
+	// Overdrive already evened out the volume.
+	if (beat)
+		sound.loop('heartbeat-loop', {
+			volume: alive && hurt ? 0.8 / sound.level(beat) : 0,
+			rate: 1.15,
+			bus: 'interface',
+		})
 }
 
 let lever: { source: AudioBufferSourceNode; gain: GainNode } | undefined
@@ -167,12 +137,12 @@ export function strain(holding: boolean) {
 		lever = undefined
 		return
 	}
-	const take = takes.get('switch-hold')?.[0]
+	const take = sound.takes('switch-hold')?.[0]
 	if (!take) return
 	const source = context.createBufferSource()
 	source.buffer = take
 	const gain = context.createGain()
-	gain.gain.value = 0.45 * (levels.get(take) ?? 1)
+	gain.gain.value = 0.45 * sound.level(take)
 	source.connect(gain).connect(output)
 	source.start()
 	lever = { source, gain }
@@ -180,14 +150,10 @@ export function strain(holding: boolean) {
 
 /** Silences everything continuous, for the menu. */
 export function quiet() {
-	rotor(0, 0, 0)
+	rotors([], 0)
 	strain(false)
-	for (const name of loops.keys()) loop(name, 0)
-}
-
-/** Air and clutter take the top off a distant sound. */
-function muffle(distance: number) {
-	return Math.max(1400, 20000 / (1 + distance * 0.14))
+	if (!context) return
+	for (const name of sound.loops()) sound.loop(name, { volume: 0 })
 }
 
 /** The browser requires a user gesture before we can play sound. */
@@ -197,11 +163,11 @@ export function enableSound() {
 		return
 	}
 	context = new AudioContext()
-	output = context.createGain()
-	output.gain.value = muted ? 0 : 0.56
-	output
-		.connect(context.createDynamicsCompressor())
-		.connect(context.destination)
+	sound = makeAudio(context, { air: 0.14 })
+	sound.master.gain.value = muted ? 0 : LOUDNESS
+	// The hall, with its broken windows and roof.
+	sound.setRoom({ size: [24, 10, 36], absorption: 0.08, open: 0.15 })
+	output = sound.buses.sfx
 	noise = context.createBuffer(1, context.sampleRate * 2, context.sampleRate)
 	const samples = noise.getChannelData(0)
 	for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1
@@ -211,39 +177,55 @@ export function enableSound() {
 	filter.frequency.value = 650
 	hum = context.createGain()
 	hum.gain.value = 0
-	direction = context.createStereoPanner()
-	motor.connect(filter).connect(hum).connect(direction).connect(output)
+	motor.connect(filter).connect(hum).connect(output)
 	motor.start()
 	decode(context)
 }
 
 export function toggleMute() {
 	muted = !muted
-	if (context)
-		output.gain.setTargetAtTime(muted ? 0 : 0.56, context.currentTime, 0.01)
+	if (context) sound.setVolume('master', muted ? 0 : LOUDNESS)
 	return muted
 }
 
-export function rotor(proximity: number, pan: number, time: number) {
+const motors = new Map<object, string>()
+let motorCount = 0
+
+/** Every drone hums from where it is. */
+export function rotors(drones: { position: Point }[], time: number) {
 	if (!context) return
-	const now = context.currentTime
-	if (
-		loop('drone-loop', 0.3 * proximity, {
-			pan: pan * 0.8,
-			rate: 0.9 + proximity * 0.16,
-		})
-	) {
-		hum.gain.setTargetAtTime(0, now, 0.04)
-		return
+	for (const [drone, id] of motors) {
+		if (drones.some((other) => other === drone)) continue
+		sound.stopLoop(id)
+		motors.delete(drone)
 	}
+	let closest = 0
+	for (const drone of drones) {
+		const at = drone.position
+		const proximity = Math.min(1, 7 / sound.distance(at))
+		closest = Math.max(closest, proximity)
+		if (!sound.has('drone-loop')) continue
+		let id = motors.get(drone)
+		if (!id) motors.set(drone, (id = 'drone-' + motorCount++))
+		sound.loop('drone-loop', {
+			id,
+			at,
+			volume: 0.3,
+			reach: 7,
+			rate: 0.9 + proximity * 0.16,
+			occlusion: hidden(at),
+			wet: DRY,
+		})
+	}
+	if (sound.has('drone-loop')) closest = 0
+	const now = context.currentTime
 	motor.frequency.setTargetAtTime(
-		90 + proximity * 96 + 8 * Math.sin(time * 17),
+		90 + closest * 96 + 8 * Math.sin(time * 17),
 		now,
 		0.05,
 	)
-	direction.pan.setTargetAtTime(pan, now, 0.05)
 	hum.gain.setTargetAtTime(
-		proximity * (0.12 + 0.035 * Math.sin(time * 74)),
+		closest * (0.12 + 0.035 * Math.sin(time * 74)),
 		now,
 		0.04,
 	)
@@ -301,22 +283,24 @@ export function shotgun() {
 		burst(850, 1.4, 0.63, 0.06)
 		tone(174, 35, 0.31, 1.1)
 	}
-	if (!play('shotgun-pump', PUMP, { delay: 0.3 })) {
+	if (!play('shotgun-pump', PUMP, { delay: 0.3, wet: 0.1 })) {
 		burst(2700, 0.16, 0.35, 0.3)
 		burst(4400, 0.13, 0.42, 0.52)
 	}
-	play('shell-casing', 0.25, { delay: 0.85 })
+	play('shell-casing', 0.25, { delay: 0.85, wet: 0.2 })
 }
 
 /** Pressure wave, burning body, then wreckage landing. Distance removes the sharp edge. */
-export function explosion(distance: number, pan = 0) {
-	const near = 1 / (1 + distance * 0.09)
-	const close = distance < 14
+export function explosion(at: Point, smaller = 1) {
+	if (!context) return
+	const distance = sound.distance(at)
+	const near = smaller / (1 + distance * 0.09)
+	const close = distance < 14 * smaller
 	if (
 		play(
 			close ? 'explosion-near' : 'explosion-far',
-			(close ? BLAST : FAR_BLAST) * near,
-			{ cutoff: muffle(distance), pan },
+			(close ? BLAST : FAR_BLAST) * smaller,
+			{ at, rolloff: 0.09, priority: 2 },
 		)
 	)
 		return
@@ -333,34 +317,36 @@ export function explosion(distance: number, pan = 0) {
 }
 
 /** The drone's motors spool up before it commits. */
-export function spool(distance: number, pan = 0) {
-	const near = falloff(distance * 0.5)
-	if (play('drone-warning', 0.4 * near, { cutoff: muffle(distance), pan }))
+export function spool(at: Point) {
+	if (play('drone-warning', 0.4, { at, rolloff: 0.08, priority: 3, wet: DRY }))
 		return
 	tone(580, 1260, 0.22, 0.13)
 	tone(800, 1580, 0.16, 0.08, 0.17)
 }
 
 /** A dive covers about 13 metres a second, and is loudest as it arrives. */
-export function dive(distance: number, pan = 0) {
-	const near = falloff(distance * 0.5)
-	const last = Math.max(0.3, distance / 13)
-	if (play('drone-dive', 0.55 * near, { cutoff: muffle(distance), pan, last }))
+export function dive(at: Point) {
+	const last = context ? Math.max(0.3, sound.distance(at) / 13) : 0
+	if (
+		play('drone-dive', 0.55, { at, rolloff: 0.08, priority: 3, wet: DRY, last })
+	)
 		return
 	tone(1300, 170, 0.16, 0.2)
 }
 
-function falloff(distance: number) {
-	return 1 / (1 + distance * 0.16)
+/** Volume at a distance, for synthesized sounds. */
+function falloff(at: Point, rolloff: number) {
+	return context ? 1 / (1 + sound.distance(at) * rolloff) : 0
 }
 
 /** Steel feet: light claws for a hound, a slow heavy tread for a sentinel. */
-export function footfall(heavy: boolean, distance: number, pan = 0) {
-	const near = falloff(distance)
+export function footfall(heavy: boolean, at: Point) {
+	const near = falloff(at, 0.16)
 	if (
-		play(heavy ? 'sentinel-step' : 'hound-step', (heavy ? 0.75 : 0.4) * near, {
-			cutoff: muffle(distance),
-			pan,
+		play(heavy ? 'sentinel-step' : 'hound-step', heavy ? 0.75 : 0.4, {
+			at,
+			rolloff: 0.16,
+			wet: DRY,
 		})
 	)
 		return
@@ -375,12 +361,12 @@ export function footfall(heavy: boolean, distance: number, pan = 0) {
 	}
 }
 
-export function landing(heavy: boolean, distance: number, pan = 0) {
-	const near = falloff(distance * 0.7)
+export function landing(heavy: boolean, at: Point) {
+	const near = falloff(at, 0.112)
 	if (
-		play(heavy ? 'sentinel-land' : 'hound-land', (heavy ? 1.6 : 1) * near, {
-			cutoff: muffle(distance),
-			pan,
+		play(heavy ? 'sentinel-land' : 'hound-land', heavy ? 1.1 : 0.7, {
+			at,
+			rolloff: 0.112,
 		})
 	)
 		return
@@ -391,18 +377,18 @@ export function landing(heavy: boolean, distance: number, pan = 0) {
 }
 
 /** A rising servo growl, just before the jump. */
-export function snarl(distance: number, pan = 0) {
-	const near = falloff(distance)
-	if (play('hound-crouch', 0.9 * near, { cutoff: muffle(distance), pan }))
+export function snarl(at: Point) {
+	const near = falloff(at, 0.16)
+	if (play('hound-crouch', 0.9, { at, rolloff: 0.16, priority: 3, wet: DRY }))
 		return
 	tone(115, 330, 0.42, 0.32 * near)
 	tone(173, 505, 0.42, 0.17 * near)
 	burst(1700, 0.42, 0.24 * near)
 }
 
-export function leap(distance: number, pan = 0) {
-	const near = falloff(distance)
-	if (play('hound-leap', 0.8 * near, { cutoff: muffle(distance), pan })) return
+export function leap(at: Point) {
+	if (play('hound-leap', 0.8, { at, rolloff: 0.16, priority: 1, wet: DRY }))
+		return
 	burst(1500, 0.22, 0.4)
 }
 
@@ -414,28 +400,27 @@ export function snap() {
 }
 
 /** The capacitor whine rises while the laser settles. */
-export function charge(distance: number, pan = 0) {
-	const near = falloff(distance)
-	if (play('sentinel-aim', 0.7 * near, { cutoff: muffle(distance), pan }))
+export function charge(at: Point) {
+	const near = falloff(at, 0.16)
+	if (play('sentinel-aim', 0.7, { at, rolloff: 0.16, priority: 3, wet: DRY }))
 		return
 	tone(720, 1980, 0.95, 0.1 * near)
 	tone(364, 1010, 0.95, 0.09 * near)
 	tone(2640, 2640, 0.1, 0.11 * near, 0.89)
 }
 
-export function gunshot(distance: number, pan = 0) {
-	const near = falloff(distance * 0.6)
-	if (play('rifle-shot', RIFLE * near, { cutoff: muffle(distance), pan }))
-		return
+export function gunshot(at: Point) {
+	const near = falloff(at, 0.096)
+	if (play('rifle-shot', RIFLE, { at, rolloff: 0.096, priority: 2 })) return
 	burst(7200, 0.09, 1.05 * near)
 	burst(1300, 0.34, 0.6 * near, 0.01)
 	tone(215, 48, 0.12, 0.65 * near)
 }
 
 /** Pellets ringing off steel that has not failed yet. */
-export function ricochet(distance: number, pan = 0) {
-	const near = falloff(distance)
-	if (play('metal-hit', 0.9 * near, { cutoff: muffle(distance), pan })) return
+export function ricochet(at: Point) {
+	const near = falloff(at, 0.16)
+	if (play('metal-hit', 0.9, { at, rolloff: 0.16, wet: DRY })) return
 	tone(2850, 1450, 0.18, 0.13 * near)
 	tone(1730, 1210, 0.24, 0.1 * near, 0.01)
 	burst(5600, 0.07, 0.42 * near)
@@ -453,7 +438,7 @@ export function impact(health: number, blast: boolean) {
 	if (health <= 0) play('player-death', 0.9, { delay: 0.12 })
 	const recorded = blast ? play('player-blast', 1.1) : play('player-hit', 1.7)
 	if (!recorded) blow()
-	if (takes.has('heartbeat-loop')) return
+	if (context && sound.has('heartbeat-loop')) return
 	const beats = health < 50 ? 4 : 2
 	for (let i = 0; i < beats; i++) {
 		tone(66, 38, 0.17, 0.6, 0.6 + i * 0.8)

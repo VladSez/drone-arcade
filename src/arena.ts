@@ -1,4 +1,4 @@
-import { Box3, type Ray, Vector3 } from 'three'
+import { Box3, Ray, Vector3 } from 'three'
 
 import type { Run } from './simulation.ts'
 
@@ -98,6 +98,22 @@ export function coverHit(ray: Ray, run: Run, minMass = 0) {
 	}
 	const hit = run.debris.pick(ray, distance, minMass)
 	return { ...hit, box: hit.piece ? undefined : box }
+}
+
+type Point = { x: number; y: number; z: number }
+const sight = new Ray()
+const crossing = new Vector3()
+/** True when no crate, wagon or power box stands between two points. */
+export function clearPath(from: Point, to: Point) {
+	sight.origin.set(from.x, from.y, from.z)
+	sight.direction.set(to.x - from.x, to.y - from.y, to.z - from.z)
+	const length = sight.direction.length()
+	sight.direction.normalize()
+	return !OBSTACLES.some(
+		(box) =>
+			sight.intersectBox(box, crossing) &&
+			crossing.distanceTo(sight.origin) < length - 0.05,
+	)
 }
 
 const ROBOT_RADIUS = 0.36

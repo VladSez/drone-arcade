@@ -20,10 +20,12 @@ body {
 [hidden] {
 	display: none !important;
 }
-button {
+button,
+.source {
 	color: inherit;
 	background: none;
 	border: 0;
+	text-decoration: none;
 	cursor: pointer;
 	font: inherit;
 	letter-spacing: inherit;
@@ -34,7 +36,9 @@ button {
 	padding: 8px 0;
 }
 button:hover,
-button:focus-visible {
+button:focus-visible,
+.source:hover,
+.source:focus-visible {
 	color: var(--hot);
 }
 svg {
@@ -754,7 +758,13 @@ kbd {
 	);
 }
 #briefing header {
+	position: relative;
 	padding: 5vh 3.6vw 0;
+}
+#briefing .source {
+	position: absolute;
+	top: 5vh;
+	right: 3.6vw;
 }
 #briefing h1 {
 	margin: 0;
@@ -886,6 +896,11 @@ kbd {
 @media (max-width: 760px) {
 	#briefing {
 		background: #050a0ccc;
+	}
+	/* No room beside the title. */
+	#briefing .source {
+		position: static;
+		width: fit-content;
 	}
 	.orders ol,
 	.ready {

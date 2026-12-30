@@ -14,7 +14,7 @@ export function makeDischarge(scene: T.Scene, gun: T.Group, hull: T.Group) {
 			depthWrite: false,
 			uniforms: {
 				age: { value: 0 },
-				noise: { value: texture('/concrete_layers_02.jpg') },
+				noise: { value: texture('concrete_layers_02.jpg') },
 			},
 			vertexShader: `
 			varying vec2 tile;
