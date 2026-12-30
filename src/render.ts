@@ -444,6 +444,8 @@ export async function makeView(
 		renderer.render(scene, camera)
 		renderer.shadowMap.autoUpdate = false
 		renderer.setRenderTarget(optics.gun)
+		// Uncovered samples belong to the depot behind the glove.
+		renderer.setClearColor(0, 0)
 		renderer.clear()
 		renderer.render(foreground, sightCamera)
 		renderer.shadowMap.autoUpdate = true
