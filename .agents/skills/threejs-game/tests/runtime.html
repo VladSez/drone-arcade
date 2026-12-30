@@ -1,0 +1,53 @@
+<!doctype html>
+<title>Known answers for baked-light.ts</title>
+<script type="module">
+	import * as T from 'three'
+	import { loadBakedLight } from './baked-light.ts'
+	const results = []
+	try {
+		const light = await loadBakedLight(new URL('./light', location.href).pathname)
+		const renderer = new T.WebGLRenderer()
+		const target = new T.WebGLRenderTarget(32, 32, { type: T.FloatType })
+		const scene = new T.Scene()
+		const material = () => new T.MeshStandardMaterial({ color: new T.Color(0.5, 0.5, 0.5), roughness: 1, metalness: 0 })
+		const floor = new T.Mesh(new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), material())
+		floor.position.set(0.5, 0, 0.5)
+		light.applyMap(floor, 'floor')
+		const ball = new T.Mesh(new T.SphereGeometry(0.2, 48, 32), material())
+		ball.position.set(5, 5, 5)
+		light.applyProbes(ball.material)
+		scene.add(floor, ball)
+		const camera = new T.PerspectiveCamera(10, 1, 0.01, 50)
+		function see(from, to) {
+			camera.position.set(...from)
+			camera.up.set(0, 0, -1)
+			camera.lookAt(...to)
+			renderer.setRenderTarget(target)
+			renderer.render(scene, camera)
+			const pixel = new Float32Array(4)
+			renderer.readRenderTargetPixels(target, 16, 16, 1, 1, pixel)
+			return [...pixel].slice(0, 3)
+		}
+		const check = (name, found, wanted) =>
+			results.push({ name, pass: found.every((value, i) => Math.abs(value - wanted[i]) < 0.03), detail: found.map((v) => v.toFixed(3)) + ' wanted ' + wanted })
+		// Sky radiance 1, 2 and 0 above, 0 below; albedo 0.5.
+		const above = () => see([0.5, 2, 0.5], [0.5, 0, 0.5])
+		check('lightmap', above(), [0.5, 1, 0])
+		check('ball from above', see([5, 7, 5], [5, 5, 5]), [0.5, 1, 0])
+		check('ball from below', see([5, 3, 5], [5, 5, 5]), [0, 0, 0])
+		light.setBounce(0)
+		check('without the bounce, open ground is unchanged', above(), [0.5, 1, 0])
+		// A bright environment map must not add diffuse light on top.
+		const white = new T.Scene()
+		white.background = new T.Color(4, 4, 4)
+		scene.environment = new T.PMREMGenerator(renderer).fromScene(white).texture
+		const lit = above()
+		scene.environmentIntensity = 0
+		const plain = above()
+		// What remains is the 4% reflection every rough surface has.
+		results.push({ name: 'environment adds reflection only', pass: lit[0] - plain[0] < 0.25 && lit[0] > plain[0], detail: '+' + (lit[0] - plain[0]).toFixed(3) })
+	} catch (error) {
+		results.push({ name: 'error', pass: false, detail: String(error) })
+	}
+	window.results = results
+</script>

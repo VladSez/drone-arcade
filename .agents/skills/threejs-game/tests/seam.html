@@ -1,0 +1,18 @@
+<!doctype html>
+<title>Known answers for visual.mjs seam: add ?broken for a pop at x = 0</title>
+<canvas width="320" height="180"></canvas>
+<script>
+	const canvas = document.querySelector('canvas')
+	const gl = canvas.getContext('webgl2')
+	let x = 0
+	window.study = {
+		ready: true,
+		canvas,
+		pose: (pose) => (x = pose?.position?.[0] ?? 0),
+		draw() {
+			const pop = location.search.includes('broken') && x > 0 ? 0.1 : 0
+			gl.clearColor(0.3 + pop, 0.3, 0.3 + x * 0.01, 1)
+			gl.clear(gl.COLOR_BUFFER_BIT)
+		},
+	}
+</script>
