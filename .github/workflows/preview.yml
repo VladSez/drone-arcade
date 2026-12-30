@@ -49,6 +49,8 @@ jobs:
           umbrella-dir: pr-preview
           # Post the link only once the page is live.
           wait-for-pages-deployment: true
+          # The game needs a keyboard and mouse, so a code to open it on a phone doesn't help.
+          qr-code: false
 
       # Passes once the live preview serves this commit's page, or is gone after a removal. The query string skips the
       # CDN's cached copy.
