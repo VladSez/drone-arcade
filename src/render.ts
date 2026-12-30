@@ -8,12 +8,13 @@ import { type Robot, laser, robots, trace } from './ground.ts'
 import { makeHound } from './hound.ts'
 import { glow } from './models.ts'
 import { makeSentinel } from './sentinel.ts'
+import { makeReload } from './reload.ts'
 import { makeShotgun } from './shotgun.ts'
 import { bend, widen } from './lens.ts'
 import { makeMotes } from './motes.ts'
 import { makeOptics } from './optics.ts'
 import { finishTextures } from './materials.ts'
-import { type Drone, type Run, LOAD_TIME, MAX_DRONES } from './simulation.ts'
+import { type Drone, type Run, MAX_DRONES } from './simulation.ts'
 
 /** Reports how much is ready, from 0 to 1, and lets the page repaint. */
 type Progress = (share: number) => Promise<void>
@@ -77,7 +78,9 @@ export async function makeView(
 	scene.add(eyeLight)
 	const foreground = new T.Scene()
 	const sightCamera = new T.PerspectiveCamera(58, 1, 0.01, 4)
-	const { gun, pump, shells, hull } = makeShotgun()
+	const shotgun = makeShotgun()
+	const { gun, pump, hull } = shotgun
+	const poseReload = makeReload(shotgun)
 	const discharge = makeDischarge(scene, gun, hull)
 	const grip = new T.Group()
 	grip.add(gun)
@@ -330,7 +333,7 @@ export async function makeView(
 			shake = knock = lean = gait = dip = dipSpeed = lastRise = 0
 		}
 		previousRun = run
-		aim = T.MathUtils.damp(aim, aiming ? 1 : 0, 16, dt)
+		aim = T.MathUtils.damp(aim, aiming && !run.reload ? 1 : 0, 16, dt)
 		camera.position.copy(run.player)
 		camera.position.y += Math.sin(stride * 2) * 0.024
 		land(run.rise, dt)
@@ -426,13 +429,9 @@ export async function makeView(
 		blast.update(dt, camera)
 		const shot = 0.78 - run.cooldown
 		const kick = Math.exp(-shot * 15) * run.cooldown
-		const loading = Math.sin((run.reload / LOAD_TIME) * Math.PI)
 		gun.position.set(
 			(0.18 + Math.sin(stride) * 0.007) * (1 - aim),
-			-0.207 +
-				aim * 0.115 -
-				loading * 0.057 +
-				Math.cos(stride * 2) * 0.004 * (1 - aim),
+			-0.207 + aim * 0.115 + Math.cos(stride * 2) * 0.004 * (1 - aim),
 			-0.46 + kick * 0.1 + aim * 0.052,
 		)
 		// The gun trails behind the body on the way up and floats on the way down.
@@ -441,17 +440,17 @@ export async function makeView(
 		gun.rotation.set(
 			0.045 * (1 - aim) + kick * 0.24,
 			0.149 * (1 - aim),
-			-loading * 0.68 - 0.068 * (1 - aim),
+			-0.068 * (1 - aim),
 		)
 		pump.position.z =
 			0.119 * Math.sin(Math.PI * T.MathUtils.clamp((shot - 0.24) / 0.38, 0, 1))
+		poseReload(run, dt)
 		grip.position.copy(camera.position)
 		grip.quaternion.copy(camera.quaternion)
 		sightCamera.position.copy(camera.position)
 		sightCamera.quaternion.copy(camera.quaternion)
 		flashLight.position.copy(gun.position)
 		flashLight.position.z -= 0.89
-		shells.forEach((shell, i) => (shell.visible = i < run.reserve))
 		flashLight.intensity = discharge(run, camera, dt) ? 1.8 : 0
 		gore.update(dt, run.health, run.time)
 		renderer.setRenderTarget(optics.target)
