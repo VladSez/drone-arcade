@@ -150,6 +150,10 @@ footer {
 	height: 1px;
 	background: var(--line);
 }
+/* The main menu has no difficulty to show here yet. */
+.kicker span:has(+ :empty) {
+	display: none;
+}
 .panel {
 	width: min(100%, clamp(340px, min(32vw, 60vh), 630px));
 	margin-block: auto;
@@ -158,20 +162,9 @@ footer {
 [data-report] .panel {
 	width: min(100%, clamp(375px, min(35vw, 65vh), 690px));
 }
-.status,
 .retry,
 [data-report='defeat'] .forward {
 	display: none;
-}
-[data-report='victory'] .victory,
-[data-report='defeat'] .defeat {
-	display: flex;
-	align-items: center;
-	gap: 0.72em;
-	letter-spacing: 0.14em;
-	color: var(--hot);
-	font-size: 1.08em;
-	margin-bottom: 1.7vh;
 }
 [data-report='defeat'] .retry {
 	display: block;
@@ -420,6 +413,9 @@ dialog {
 	border: 1px solid #fff3;
 	border-top: 3px solid var(--hot);
 }
+dialog form {
+	margin-top: 24px;
+}
 dialog::backdrop {
 	background: #050a0dc7;
 	backdrop-filter: blur(7px);
@@ -666,8 +662,7 @@ strong {
 		font-size: 11vh;
 	}
 	#stats,
-	.figures,
-	.status {
+	.figures {
 		margin-bottom: 1.5vh;
 	}
 	.figures {
@@ -731,7 +726,10 @@ kbd {
 	text-shadow: none;
 	text-transform: none;
 }
-#hint-key {
+#hint:not(:empty) {
+	margin-right: 6px;
+}
+#hint-end:not(:empty) {
 	margin-left: 6px;
 }
 
@@ -841,13 +839,7 @@ kbd {
 	);
 }
 #briefing header {
-	position: relative;
 	padding: 5vh 3.6vw 0;
-}
-#briefing .source {
-	position: absolute;
-	top: 5vh;
-	right: 3.6vw;
 }
 #briefing h1 {
 	margin: 0;
@@ -979,11 +971,6 @@ kbd {
 @media (max-width: 760px) {
 	#briefing {
 		background: #050a0ccc;
-	}
-	/* No room beside the title. */
-	#briefing .source {
-		position: static;
-		width: fit-content;
 	}
 	.orders ol,
 	.ready {

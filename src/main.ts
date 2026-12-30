@@ -87,7 +87,7 @@ try {
 	const saved = Number(localStorage.getItem('dead-air-best'))
 	if (Number.isFinite(saved) && saved > 0) best = saved
 } catch {
-	element('best').textContent = 'Storage unavailable'
+	element('best').textContent = 'Best time won’t be saved'
 }
 
 function showBest(label = 'Best escape') {
@@ -115,7 +115,11 @@ async function fullscreen() {
 }
 element('sound').onclick = mute
 element('fullscreen').onclick = fullscreen
-element('controls').onclick = () => guide.showModal()
+element('controls').onclick = () => {
+	guide.showModal()
+	// Opening focuses the button at the end, which scrolls past the keys.
+	guide.scrollTop = 0
+}
 element('difficulty').onclick = () => {
 	difficulty = (difficulty + 1) % DIFFICULTIES.length
 	element('level').textContent = DIFFICULTIES[difficulty]
@@ -534,7 +538,7 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 		strain(run.holdIndex >= 0 && run.hold > 0)
 		if (holdIndex >= 0 && run.powered[holdIndex]) {
 			if (!play('power-restored', 0.6)) tone(530, 940, 0.38, 0.24)
-			message('Power restored  /  ' + (holdIndex ? 'B' : 'A'))
+			message(`Power ${holdIndex ? 'B' : 'A'} restored`)
 		}
 		if (gateTime > 2 && run.gateTime <= 2 && !play('gate-open', 0.7)) {
 			burst(350, 1.52, 0.64)
@@ -628,26 +632,30 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 			SWITCHES.some(
 				(point, i) => !run.powered[i] && point.distanceTo(run.player) < 6,
 			)
-		if (approaching) prompt = 'Walk up to the box, then hold'
+		if (approaching) prompt = 'Walk up to the box, then hold [E]'
 		if (toastTime <= 0 && run.health === 100 && nearMedkit(run) >= 0)
-			prompt = 'Medkit   /   Health is full'
+			prompt = 'Health is already full'
 		if (!run.shells && !run.reload)
 			prompt = run.reserve
-				? 'R   /   Reload'
+				? '[R] Reload'
 				: alerts.ammo > 0
 					? ''
-					: 'Out of shells   /   Keep moving'
+					: 'Out of shells, keep moving'
 		if (run.holdIndex >= 0)
 			prompt =
-				'Hold E   /   Power ' +
+				'Hold [E] Power ' +
 				(run.holdIndex ? 'B' : 'A') +
 				'   ' +
 				figures(Math.floor(run.hold * 100), 3) +
 				'%'
 		if (!run.health) prompt = ''
 		element('prompt').hidden = !prompt
-		element('hint').textContent = prompt
-		element('hint-key').hidden = !prompt.endsWith('then hold')
+		// A letter in brackets is drawn as a key.
+		const [before, key = '', after = ''] = prompt.split(/\[(\w)\]/)
+		element('hint').textContent = before
+		element('hint-key').textContent = key
+		element('hint-key').hidden = !key
+		element('hint-end').textContent = after
 		const targets: { x: number; y: number }[] = []
 		const threat = element('threat')
 		threat.hidden = true
