@@ -33,7 +33,9 @@ The first drone comes alone, then a pair, then two hounds. The first restored sw
 | Hound    | Runs you down, crouches, then jumps and bites                | One good shot. Sidestep its leap or jump over it. A damaged leg slows it down.                                                |
 | Sentinel | Aims a red laser for about a second, then fires three rounds | Three body shots or one close headshot. Break the line of sight, or sidestep once the laser locks. A solid hit interrupts it. |
 
-Aim to either side of the centre seam on a large wooden crate. One solid shotgun blast, three rifle rounds or a drone crash breaks that half and any pale shipping box resting on it. The other half stays solid. You and the robots can use the opening. The pale boxes also break from a single pellet. Metal wagons stay intact, and ammo cases and medkits remain pickups.
+Aim to either side of the centre seam on a large wooden crate. One solid shotgun blast, three rifle rounds or a drone crash breaks that half and any pale shipping box resting on it. The other half stays solid. You and the robots can use the opening. The pale boxes also break from a single pellet. A drone shot down within a metre of a box breaks it too.
+
+Wooden crates only hide you for a while. A hound leaps at the crate you are standing behind and breaks the half it hits. A sentinel fires a burst through it. Keep moving, or use a metal wagon. Metal wagons stay intact, and ammo cases and medkits remain pickups.
 
 Leg hits slow ground robots and shorten a hound’s leap. A glancing leg hit strips a sentinel’s shin guard. Hit that leg again or land a concentrated close shot to sever it. Losing a leg or its head brings the sentinel down. Shoot off a hand or arm to force it to fire single rounds. Disable both grips and it drops.
 

@@ -106,6 +106,20 @@ export function damageBox(run: Run, box: Box3, impact: Impact, damage: number) {
 	}
 }
 
+/** How far an exploding drone breaks wood, in metres. */
+const BLAST_RADIUS = 1
+/** Break every wooden box close to an explosion. */
+export function blastBoxes(run: Run, center: Vector3) {
+	const near = [...run.boxes.keys()].filter(
+		(box) => box.distanceToPoint(center) < BLAST_RADIUS,
+	)
+	for (const box of near) {
+		const direction = box.getCenter(new Vector3()).sub(center).normalize()
+		const point = box.clampPoint(center, new Vector3())
+		damageBox(run, box, { point, direction }, SECTION_STRENGTH)
+	}
+}
+
 // Steel edges and braces project beyond the walkable footprint. Keep the
 // centre seam flush so a shot just inside the opening passes through.
 const FIXED_SURFACES = FIXED_OBSTACLES.map((bounds, index) =>
@@ -206,6 +220,43 @@ export function openGround(from: Vector3, to: Vector3, obstacles = OBSTACLES) {
 		if (blocked(x, z, 0.41, obstacles)) return false
 	}
 	return true
+}
+
+/** A body touching a crate within this distance along its path hits it head on. */
+const HEAD_ON = 0.7
+const path = new Ray()
+/** The half of a wooden crate that stands first in a robot's way.
+ * `stride` is how far the robot moves before the next check.
+ */
+export function crateAhead(
+	run: Run,
+	from: Vector3,
+	direction: Vector3,
+	stride = 0,
+) {
+	path.origin.copy(from).setY(0.5)
+	path.direction.copy(direction).setY(0).normalize()
+	let distance = Infinity
+	let box: Box3 | undefined
+	for (const solid of run.obstacles) {
+		if (!path.intersectBox(solid, crossing)) continue
+		const range = crossing.distanceTo(path.origin)
+		if (range >= distance) continue
+		distance = range
+		box = solid
+	}
+	if (!box || !run.boxes.has(box)) return
+	const gap = Math.max(0, distance - HEAD_ON)
+	const front = from.clone().addScaledVector(path.direction, gap)
+	return {
+		box,
+		distance,
+		/** Whether the robot fits through to the face of the crate. */
+		reachable: openGround(from, front, run.obstacles),
+		touching:
+			distance < HEAD_ON + stride &&
+			box.distanceToPoint(path.origin) < ROBOT_RADIUS + stride,
+	}
 }
 
 const CELL = 0.5

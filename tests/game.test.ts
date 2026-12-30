@@ -373,7 +373,7 @@ test('hounds find a way around cover from every landing', () => {
 		const hound = place(run, 'hound', spot.x, spot.z)
 		for (let i = 0; i < 1200 && run.health === 100; i++) {
 			update(run, 0.01)
-			for (const box of OBSTACLES)
+			for (const box of run.obstacles)
 				assert.ok(box.distanceToPoint(hound.position.clone().setY(0.5)) > 0.05)
 		}
 		assert.ok(run.health < 100, 'stuck from ' + spot.toArray())
@@ -388,16 +388,17 @@ test('a flanking hound clears the corner of a crate and reaches the player', () 
 	assert.ok(run.health < 100)
 })
 
-test('a hound that misses a leap against a crate stays clear and attacks again', () => {
+test('a hound that misses a leap into a crate breaks it and attacks again', () => {
 	const run = arena()
 	run.player.set(4, 1.66, 7.5)
 	const hound = place(run, 'hound', 4, 10.83)
-	const crate = OBSTACLES[1]
 	for (let i = 0; i < 200; i++) {
 		if (hound.state === 'leap') movePlayer(run, new Vector3(0.0385, 0, 0))
 		update(run, 0.01)
-		assert.ok(crate.distanceToPoint(hound.position) >= 0.36)
+		for (const box of run.obstacles)
+			assert.ok(box.distanceToPoint(hound.position.clone().setY(0.5)) >= 0.36)
 	}
+	assert.notEqual(run.boxes.has(SECTIONS[2]), run.boxes.has(SECTIONS[3]))
 	assert.equal(run.health, 100)
 	advance(run, 2)
 	assert.ok(run.health < 100)
@@ -898,4 +899,118 @@ test('a shot on the centre seam opens just one half of a fresh crate', () => {
 	assert.ok(impacts?.some(({ box }) => box === SECTIONS[0]))
 	assert.ok(impacts?.some(({ box }) => box === SECTIONS[1]))
 	assert.notEqual(run.boxes.has(SECTIONS[0]), run.boxes.has(SECTIONS[1]))
+})
+
+test('a hound smashes the crate half that hides the player, then bites', () => {
+	const run = arena()
+	run.player.set(-5.25, 1.66, 9.5)
+	const hound = place(run, 'hound', -5.25, 5.5)
+	while (hound.state !== 'leap' && run.time < 2) update(run, 0.01)
+	assert.equal(hound.state, 'leap')
+	assert.ok(run.boxes.has(SECTIONS[1]))
+	advance(run, 0.5)
+	assert.ok(run.smashed.has(SECTIONS[1]))
+	// The box resting on that half falls with it.
+	assert.ok(run.smashed.has(SHIPPING_BOXES[2]))
+	assert.ok(run.boxes.has(SECTIONS[0]))
+	assert.equal(run.health, 100)
+	advance(run, 3)
+	assert.ok(run.health < 100)
+})
+
+test('a hound breaks the crate with its first leap at any frame rate', () => {
+	// The game never takes a step longer than 0.1 s.
+	for (const dt of [0.1, 0.05, 1 / 30, 1 / 60, 1 / 120]) {
+		for (let z = 4.6; z < 5.6; z += 0.05) {
+			const run = arena()
+			run.player.set(-5.25, 1.66, 9.5)
+			const hound = place(run, 'hound', -5.25, z)
+			while (hound.state !== 'leap' && run.time < 3) update(run, dt)
+			while (hound.state === 'leap') update(run, dt)
+			assert.ok(run.smashed.has(SECTIONS[1]), `from ${z} with steps of ${dt}`)
+		}
+	}
+})
+
+test('a hound runs around a crate while the player keeps moving', () => {
+	const run = arena()
+	run.player.set(-7, 1.66, 9.5)
+	const hound = place(run, 'hound', -6, 5.5)
+	for (let i = 0; i < 60; i++) {
+		movePlayer(run, new Vector3(0.04, 0, 0))
+		update(run, 0.01)
+		assert.equal(hound.state, 'chase')
+	}
+	assert.equal(run.smashed.size, 0)
+})
+
+test('a leap along the side of a crate does not break it', () => {
+	const run = arena()
+	const hound = place(run, 'hound', -4.1, 8.8)
+	assert.ok(hound.kind === 'hound')
+	hound.state = 'leap'
+	hound.leap.set(-1.5, 0, -9)
+	advance(run, 0.45)
+	assert.equal(run.smashed.size, 0)
+	assert.ok(hound.position.z < 7.5)
+})
+
+test('metal wagons survive a hound and a sentinel', () => {
+	for (const kind of ['hound', 'sentinel'] as const) {
+		const run = arena()
+		run.player.set(-9.4, 1.66, 0)
+		const robot = place(run, kind, -9.4, 3)
+		if (robot.kind === 'hound') {
+			robot.state = 'leap'
+			robot.leap.set(-9, 0, 0)
+		} else {
+			robot.state = 'burst'
+			robot.aim.set(-11.5, 1.28, 0)
+		}
+		const { obstacles } = run
+		advance(run, 0.5)
+		assert.equal(run.smashed.size, 0)
+		assert.equal(run.obstacles, obstacles)
+	}
+})
+
+test('a sentinel shoots through the crate that hides the player', () => {
+	const run = arena()
+	run.player.set(-5.25, 1.66, 9.5)
+	const sentinel = place(run, 'sentinel', -5.25, 2)
+	while (sentinel.state !== 'aim' && run.time < 3) update(run, 0.01)
+	assert.equal(sentinel.state, 'aim')
+	assert.equal(run.smashed.size, 0)
+	advance(run, 1.6)
+	assert.ok(run.smashed.has(SECTIONS[1]) || run.smashed.has(SECTIONS[0]))
+	// The wood takes the whole first burst.
+	assert.equal(run.health, 100)
+	advance(run, 4)
+	assert.ok(run.health < 100)
+})
+
+test('a sentinel does not waste rounds on a crate far from the player', () => {
+	const run = arena()
+	run.player.set(-3, 1.66, 9)
+	const sentinel = place(run, 'sentinel', -3, -4.5)
+	advance(run, 1.6)
+	assert.notEqual(sentinel.state, 'aim')
+	assert.equal(run.smashed.size, 0)
+})
+
+test('a drone shot down beside a crate takes the near half with it', () => {
+	for (const [gap, breaks] of [
+		[0.6, true],
+		[1.6, false],
+	] as const) {
+		const run = startRun('Normal')
+		advance(run, 0.01)
+		const [left, right] = SECTIONS
+		run.player.set(right.max.x + gap, 1.66, 12)
+		run.drones[0].position.set(right.max.x + gap, 1.66, 8)
+		fire(run, forward, true)
+		assert.equal(run.kills, 1)
+		assert.equal(run.smashed.has(right), breaks)
+		assert.ok(run.boxes.has(left))
+	}
 })
