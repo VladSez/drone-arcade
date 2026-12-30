@@ -18,6 +18,7 @@ A description is read by the reviewer deciding whether to open the diff, and mon
    - `pnpm test`, `pnpm build` and `npx prettier --check` on the changed files pass.
    - Runtime loads of files in `public/` go through `asset()` or `texture()` from `src/materials.ts`, with no leading slash. A path such as `/bounce.bin` works locally but returns 404 on GitHub Pages, where the game sits in a subfolder.
    - Uncommitted work is committed or deliberately left out. Ask if that's unclear.
+   - If the change touches what a player sees or reads (menus, HUD, prompts, copy, styles), run the `llm-ui-smell` skill on it. Fix what it finds and commit the fixes before capturing media, so the pictures match the branch. If the skill isn't listed, read `~/.claude/skills/llm-ui-smell/SKILL.md`. If that file is missing too, say the review was skipped.
 3. **Capture media** for anything a player can see. See [Capturing media](#capturing-media).
 4. **Write the title and body** to `$MEDIA/body.md`, next to the media, because `gh` resolves image paths from that folder.
 5. **Get a yes before pushing**, unless the user already asked you to open the PR. Show the title, the body and the media list. Mention anything odd the captures revealed, so it can be fixed first.
@@ -74,6 +75,7 @@ flowchart LR
 
 - **Not checked:** <what wasn't verified or needs a person's eye>
 - **<Area>:** <the check that covers it>
+- **UI smells:** <for a UI change: what the review removed, what was kept and why, "none found" or "skipped">
 
 ### Technical overview
 
