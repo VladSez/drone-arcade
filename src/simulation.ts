@@ -40,6 +40,8 @@ const ROTATIONS: Wave[][] = [
 	],
 ]
 const BREAK_TIME = 1.65
+/** Only heavy wreckage stops a dive. Chips, plates and boards bounce off. */
+const DIVE_STOPPING_MASS = 2
 const MAX_BODY_DAMAGE = 13
 // Several pellets through the same leg can shear it off without destroying the chassis.
 const MAX_HOUND_LEG_DAMAGE = 2.4
@@ -421,7 +423,7 @@ function advanceDrone(run: Run, drone: Drone, dt: number) {
 	}
 	const travel = drone.dive.length() * dt
 	const ray = new Ray(position, drone.dive.clone().normalize())
-	const { distance: reach, box, piece } = coverHit(ray, run)
+	const { distance: reach, box, piece } = coverHit(ray, run, DIVE_STOPPING_MASS)
 	if (reach <= travel) {
 		ray.at(reach, position)
 		if (piece)

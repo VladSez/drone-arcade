@@ -1,8 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { BoxGeometry, Group, Mesh, Vector3 } from 'three'
+import { BoxGeometry, Group, Mesh, Ray, Vector3 } from 'three'
 import { startRun, fire, update } from '../src/simulation.ts'
 import { damageRobot, drop, trace } from '../src/ground.ts'
+import { OBSTACLES, SHIPPING_BOXES, distanceToCover } from '../src/arena.ts'
 
 function fallingPart() {
 	const run = startRun('Normal')
@@ -146,4 +147,58 @@ test('a piece shields the player from the rifle and a crate protects the piece',
 	run.player.set(-6, 1.4, 10)
 	const hits = fire(run, new Vector3(0, 0, -1), true)
 	assert.ok(hits?.every((hit) => !hit.piece && hit.position.z >= 9))
+})
+
+function wreckage(position: Vector3) {
+	return {
+		position,
+		velocity: new Vector3(),
+		phase: 0,
+		flank: 0,
+		size: 0.49,
+		attackIn: 0,
+	}
+}
+
+test('wreckage resting on a shipping box falls when the box breaks', () => {
+	const { debris } = startRun('Normal')
+	const [box] = SHIPPING_BOXES
+	const hull = block(0.3, 0.15, 0.3)
+	box.getCenter(hull.position).setY(box.max.y + 0.3)
+	debris.crash(wreckage(hull.position.clone()), hull, [])
+	const [part] = debris.root.children
+	for (let i = 0; i < 40; i++) debris.update(0.1)
+	assert.ok(part.position.y > box.max.y)
+	debris.smash(box, new Group(), {
+		point: box.getCenter(new Vector3()),
+		direction: new Vector3(0, 0, -1),
+	})
+	for (let i = 0; i < 20; i++) debris.update(0.1)
+	assert.ok(part.position.y < box.min.y + 0.2)
+})
+
+test('a dive ignores light debris and stops at a heavy hull', () => {
+	for (const heavy of [false, true]) {
+		const run = startRun('Normal')
+		update(run, 0.01)
+		const [drone] = run.drones
+		drone.position.set(0, 1.66, 5)
+		drone.dive = new Vector3(0, 0, 13)
+		const part = block(0.3, 0.3, 0.1)
+		part.position.set(0, 1.66, 8)
+		const crash = wreckage(part.position.clone())
+		// A hull weighs 3.8 kg and a fan housing 0.55 kg.
+		if (heavy) run.debris.crash(crash, part, [])
+		else run.debris.crash(crash, new Group(), [part])
+		for (let i = 0; i < 90 && run.drones.includes(drone); i++)
+			update(run, 1 / 90)
+		assert.equal(run.health, heavy ? 100 : 66)
+	}
+})
+
+test('light reaches the floor right beside a crate', () => {
+	for (const { min, max } of OBSTACLES) {
+		const beside = new Vector3((min.x + max.x) / 2, 0.002, max.z + 0.05)
+		assert.ok(distanceToCover(new Ray(beside, new Vector3(0, 1, 0))) > 9)
+	}
 })

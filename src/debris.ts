@@ -153,10 +153,16 @@ export function makeDebris() {
 		return connected
 	}
 
+	/** Cannon leaves sleeping bodies in the air when their support disappears. */
+	function removeSupport(body: C.Body) {
+		world.removeBody(body)
+		for (const piece of pieces) piece.body.wakeUp()
+	}
+
 	function remove(piece: Piece) {
 		disconnect(piece)
 		pieces.splice(pieces.indexOf(piece), 1)
-		world.removeBody(piece.body)
+		removeSupport(piece.body)
 		root.remove(piece.model)
 	}
 
@@ -218,11 +224,12 @@ export function makeDebris() {
 	// The collision boxes span empty spaces such as a fan duct. Use the actual
 	// triangles for shots, after cheaply rejecting pieces outside the ray.
 	const picker = new T.Raycaster()
-	function pick(ray: T.Ray, limit: number) {
+	function pick(ray: T.Ray, limit: number, minMass = 0) {
 		let piece: Piece | undefined
 		picker.ray.copy(ray)
 		picker.far = limit
 		for (const part of pieces) {
+			if (part.body.mass < minMass) continue
 			if (ray.distanceSqToPoint(part.model.position) > part.radius ** 2)
 				continue
 			part.model.updateWorldMatrix(true, true)
@@ -284,7 +291,7 @@ export function makeDebris() {
 
 	function smash(box: T.Box3, crate: T.Group, impact: Impact) {
 		const collider = boxes.get(box)
-		if (collider) world.removeBody(collider)
+		if (collider) removeSupport(collider)
 		for (const board of crate.children) {
 			if (!(board instanceof T.Group)) continue
 			const away = board.getWorldPosition(new T.Vector3()).sub(impact.point)
