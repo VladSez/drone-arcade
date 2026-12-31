@@ -53,13 +53,15 @@ const resume = element('encounter-resume')
 const target = element('encounter-target')
 const seen = new Set<Enemy>()
 const ENEMIES = ['drone', 'hound', 'sentinel'] as const
+const ENCOUNTER_LEAD_MS = 350
 const ZOOM_MS = 420
+const ENEMY_PAUSE_SECONDS = 0.6
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
 const ALERT_TIME = 4
 const keys = new Set<string>()
 let difficulty = 0
 let run = startRun('Normal')
-type Introduction = Encounter & { started: number }
+type Introduction = Encounter & { zoomAt: number }
 type GameState =
 	'menu' | 'briefing' | 'active' | Introduction | 'paused' | 'over'
 function isIntroduction(state: GameState): state is Introduction {
@@ -349,9 +351,8 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 		)
 		if (!encounter) return
 		const { enemy, distance } = encounter
-		state = { ...encounter, started: lastTime }
+		state = { ...encounter, zoomAt: performance.now() + ENCOUNTER_LEAD_MS }
 		quiet()
-		intro.hidden = false
 		target.hidden = true
 		jumpTime = edgeTurn = 0
 		const { marker, dodge, attack } = ENCOUNTERS[enemy]
@@ -362,6 +363,7 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 		element('encounter-dodge').textContent = dodge
 		element('encounter-attack').textContent = attack
 		resume.onclick = () => {
+			if (intro.hidden) return
 			cancelAnimationFrame(frameId)
 			seen.add(enemy)
 			try {
@@ -370,6 +372,7 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 				// The in-memory set still covers retries.
 			}
 			intro.hidden = true
+			run.enemiesPausedUntil = run.time + ENEMY_PAUSE_SECONDS
 			begin()
 		}
 	}
@@ -406,12 +409,12 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 	})
 	window.addEventListener('keydown', (event) => {
 		if (guide?.open) return
-		if (event.repeat) return
 		if (isIntroduction(state)) {
 			event.preventDefault()
-			resume.click()
+			if (!event.repeat && event.code === 'Space') resume.click()
 			return
 		}
+		if (event.repeat) return
 		const key = event.code
 		if (key === 'KeyM') mute()
 		if (key === 'KeyF') void fullscreen()
@@ -715,9 +718,14 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 	function frame(time: number) {
 		if (state !== 'active' && !isIntroduction(state)) return
 		if (isIntroduction(state)) {
+			if (time < state.zoomAt) {
+				frameId = requestAnimationFrame(frame)
+				return
+			}
+			intro.hidden = false
 			const progress = reducedMotion.matches
 				? 1
-				: T.MathUtils.clamp((time - state.started) / ZOOM_MS, 0, 1)
+				: T.MathUtils.clamp((time - state.zoomAt) / ZOOM_MS, 0, 1)
 			zoom(state, progress)
 			if (progress < 1) frameId = requestAnimationFrame(frame)
 			else {

@@ -41,7 +41,7 @@ export function firstEncounter(
 	camera: PerspectiveCamera,
 	focusPoint: (subject: Drone | Robot) => Vector3,
 ) {
-	if (!run.health || run.won) return
+	if (!run.health || run.won || run.time < run.enemiesPausedUntil) return
 	let nearest: Encounter | undefined
 	for (const subject of [...run.drones, ...run.hounds, ...run.sentinels]) {
 		const enemy = 'kind' in subject ? subject.kind : 'drone'

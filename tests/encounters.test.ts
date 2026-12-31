@@ -35,6 +35,38 @@ test('the first drone approaches before its introduction and leaves time to dodg
 	assert.equal(check(), undefined)
 })
 
+test('after dismissal the player gets time to act before enemies or another card resume', () => {
+	const { run, check } = scene()
+	update(run, 1 / 90)
+	const drone = run.drones[0]
+	drone.position.set(0, 2, 7)
+	drop(run, 'hound', 0)
+	drop(run, 'sentinel', 1)
+	const hound = run.hounds[0]
+	const sentinel = run.sentinels[0]
+	hound.state = 'chase'
+	hound.position.set(1, 0, 8)
+	sentinel.state = 'aim'
+	sentinel.position.set(-1, 0, 5)
+	const attackIn = drone.attackIn
+	run.cooldown = 0.3
+	run.enemiesPausedUntil = run.time + 0.6
+
+	update(run, 0.55)
+	assert.equal(run.cooldown, 0)
+	assert.equal(check(), undefined)
+	assert.equal(drone.attackIn, attackIn)
+	assert.equal(hound.position.z, 8)
+	assert.equal(hound.timer, 0)
+	assert.equal(sentinel.timer, 0)
+
+	update(run, 0.1)
+	assert.ok(check())
+	assert.ok(Math.abs(drone.attackIn - (attackIn - 0.05)) < 1e-8)
+	assert.ok(hound.position.z > 8)
+	assert.ok(Math.abs(sentinel.timer - 0.05) < 1e-8)
+})
+
 test('ground enemies must land and close to their own attack ranges', () => {
 	for (const kind of ['hound', 'sentinel'] as const) {
 		const { run, check } = scene()

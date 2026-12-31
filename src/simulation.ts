@@ -101,6 +101,7 @@ export function startRun(difficulty: Difficulty, weapon = SHOTGUN) {
 		health: 100,
 		killer: undefined as Enemy | undefined,
 		time: 0,
+		enemiesPausedUntil: 0,
 		kills: 0,
 		downed: { drone: 0, hound: 0, sentinel: 0 },
 		shots: 0,
@@ -511,11 +512,17 @@ export function update(run: Run, dt: number, interacting = false) {
 	}
 	run.spawnIn = Math.max(0, run.spawnIn - dt)
 	if (!enemiesLeft(run) && !run.spawnIn) spawnWave(run)
-	if (run.drones.length) {
-		run.drones = run.drones.filter((drone) => advanceDrone(run, drone, dt))
-		if (!enemiesLeft(run)) finishWave(run)
+	// After a tutorial the player can act before enemies resume their attacks.
+	const enemyDt = Math.min(dt, run.time - run.enemiesPausedUntil)
+	if (enemyDt > 0) {
+		if (run.drones.length) {
+			run.drones = run.drones.filter((drone) =>
+				advanceDrone(run, drone, enemyDt),
+			)
+			if (!enemiesLeft(run)) finishWave(run)
+		}
+		advanceRobots(run, enemyDt)
 	}
-	advanceRobots(run, dt)
 	if (!run.health) return
 	for (const [i, position] of CACHE.entries()) {
 		if (!run.collected[i] && run.player.distanceTo(position) < 1.9) {
