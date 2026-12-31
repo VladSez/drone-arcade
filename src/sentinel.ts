@@ -1435,5 +1435,5 @@ export function makeSentinel() {
 		rightArm: arms[0],
 		leftArm: arms[1],
 	}
-	return { root, update, armor, limbs, gun }
+	return { root, update, armor, limbs, head: skull, gun }
 }

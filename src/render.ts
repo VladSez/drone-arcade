@@ -5,6 +5,7 @@ import { makeDischarge } from './discharge.ts'
 import { makeDrone } from './drone.ts'
 import { makeGore } from './gore.ts'
 import { type Robot, laser, robots, trace } from './ground.ts'
+import { type Encounter, encounterCamera } from './encounters.ts'
 import { makeHound } from './hound.ts'
 import { glow } from './models.ts'
 import { makeSentinel } from './sentinel.ts'
@@ -14,7 +15,7 @@ import { bend, widen } from './lens.ts'
 import { makeMotes } from './motes.ts'
 import { makeOptics } from './optics.ts'
 import { finishTextures } from './materials.ts'
-import { type Run, MAX_DRONES, SHOTGUN } from './simulation.ts'
+import { type Drone, type Run, MAX_DRONES, SHOTGUN } from './simulation.ts'
 
 /** Reports how much is ready, from 0 to 1, and lets the page repaint. */
 type Progress = (share: number) => Promise<void>
@@ -118,13 +119,11 @@ export async function makeView(
 	filter.dispose()
 	await progress(0.82)
 	const gore = makeGore()
-	const optics = makeOptics(
-		renderer,
-		camera,
-		sightCamera,
-		depot.sun,
-		gore.uniforms,
-	)
+	const lensWound = { value: gore.uniforms.wound.value }
+	const optics = makeOptics(renderer, camera, sightCamera, depot.sun, {
+		...gore.uniforms,
+		wound: lensWound,
+	})
 	function resize() {
 		const ratio = Math.min(
 			devicePixelRatio,
@@ -167,7 +166,6 @@ export async function makeView(
 	const shown = new T.Matrix4()
 	function setBodycam(on: boolean) {
 		bodycam = on
-		optics.uniforms.bodycam.value = Number(on)
 	}
 	/** Where a point appears on screen, from -1 to 1, after the lens bends it. */
 	function locate(point: T.Vector3) {
@@ -322,7 +320,6 @@ export async function makeView(
 	spare.forEach(({ root }) => (root.visible = false))
 	await progress(0.95)
 	function draw(run: Run, dt: number, aiming: boolean, stride: number) {
-		grip.visible = !hideGun
 		const { debris } = run
 		if (run !== previousRun) {
 			previousRun?.debris.root.removeFromParent()
@@ -454,25 +451,63 @@ export async function makeView(
 		flashLight.position.z -= 0.89
 		flashLight.intensity = discharge(run, camera, dt) ? 1.8 : 0
 		gore.update(dt, run.health, run.time)
+		present(camera)
+		shown.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
+		// The game owns the viewing direction. Never let the shake accumulate.
+		camera.quaternion.copy(facing)
+		return clatter
+	}
+	const cleanLens = new T.Vector4(99, 0, 0, 0)
+	function present(view: T.PerspectiveCamera) {
+		const playing = view === camera
+		optics.uniforms.world.value = view.matrixWorld
+		optics.uniforms.inverseProjection.value = view.projectionMatrixInverse
+		optics.uniforms.bodycam.value = Number(playing && bodycam)
+		lensWound.value = playing ? gore.uniforms.wound.value : cleanLens
 		renderer.setRenderTarget(optics.target)
 		renderer.clear()
-		renderer.render(scene, camera)
+		renderer.render(scene, view)
 		renderer.shadowMap.autoUpdate = false
 		renderer.setRenderTarget(optics.gun)
 		// Uncovered samples belong to the depot behind the glove.
 		renderer.setClearColor(0, 0)
 		renderer.clear()
+		// Even an empty pass must resolve the cleared multisample gun texture.
+		grip.visible = playing && !hideGun
 		renderer.render(foreground, sightCamera)
 		renderer.shadowMap.autoUpdate = true
-		shown.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
 		optics.present()
-		// The game owns the viewing direction. Never let the shake accumulate.
-		camera.quaternion.copy(facing)
-		return clatter
+	}
+	/** Take the marker from the current animation pose, including the drone's bank. */
+	function focusPoint(run: Run, subject: Drone | Robot) {
+		if (!('kind' in subject)) {
+			const model = drones[run.drones.indexOf(subject)]
+			return model.eye.getWorldPosition(new T.Vector3())
+		}
+		const model = bodies.get(subject)
+		if (!model) throw new Error('Missing encounter model')
+		const center =
+			subject.kind === 'hound'
+				? new T.Vector3(0, 0, 0.06)
+				: new T.Vector3(0, 0.065, 0)
+		return model.head.localToWorld(center)
+	}
+	/** Re-render the frozen scene without advancing poses, effects or physics. */
+	function drawEncounter(encounter: Encounter, progress: number) {
+		const view = encounterCamera(encounter, camera, progress)
+		present(view)
+		const { enemy, focus } = encounter
+		const diameter = enemy === 'hound' ? 0.42 : enemy === 'drone' ? 0.26 : 0.36
+		const depth = -view.worldToLocal(focus.clone()).z
+		const size = diameter / view.getViewSize(depth, new T.Vector2()).y
+		const { x, y } = focus.clone().project(view)
+		return { x, y, size }
 	}
 	return {
 		camera,
 		draw,
+		drawEncounter,
+		focusPoint,
 		explode,
 		hold,
 		locate,

@@ -96,7 +96,7 @@
 					</div>
 					<div class="downed">
 						<div>
-							<svg viewBox="0 0 48 40" aria-hidden="true">
+							<svg id="drone-icon" viewBox="0 0 48 40" aria-hidden="true">
 								<path
 									d="M1 12a8 3.6 0 1 0 16 0a8 3.6 0 1 0-16 0M31 12a8 3.6 0 1 0 16 0a8 3.6 0 1 0-16 0M1 29a9 4.2 0 1 0 18 0a9 4.2 0 1 0-18 0M29 29a9 4.2 0 1 0 18 0a9 4.2 0 1 0-18 0"
 								/>
@@ -108,7 +108,7 @@
 							<strong id="drones"></strong><span>Drones</span>
 						</div>
 						<div>
-							<svg viewBox="0 0 48 40" aria-hidden="true">
+							<svg id="hound-icon" viewBox="0 0 48 40" aria-hidden="true">
 								<path
 									d="M2 13l6-5 7 1 3 3 17-1 6-4 2 3-4 5 1 6 4 6-2 9h-4l1-8-6-6-12 1-4 5 1 8h-4l-2-9 2-8-3-5-7 2z"
 								/>
@@ -117,7 +117,7 @@
 							<strong id="hounds"></strong><span>Hounds</span>
 						</div>
 						<div>
-							<svg viewBox="0 0 48 40" aria-hidden="true">
+							<svg id="sentinel-icon" viewBox="0 0 48 40" aria-hidden="true">
 								<path
 									d="M20 2h8l1 6-2 3h7l3 5-2 7h9v3H33l-2-2-1 4 3 11h-5l-4-10-4 10h-5l3-12-1-7-3 6-4-2 4-12 4-1h3l-2-3z"
 								/>
@@ -265,6 +265,41 @@
 					</ul>
 					<button id="go">Start run</button>
 				</div>
+			</div>
+		</section>
+		<section id="encounter" aria-labelledby="encounter-name" hidden>
+			<div id="encounter-target">
+				<svg viewBox="0 0 100 100" aria-hidden="true">
+					<path d="M22 2H2V22 M78 2H98V22 M2 78V98H22 M78 98H98V78" />
+				</svg>
+				<strong id="encounter-marker"></strong>
+			</div>
+			<div class="intel">
+				<div class="intel-strip">
+					<span>New threat</span>
+					<span id="encounter-range"></span>
+				</div>
+				<header>
+					<h2 id="encounter-name"></h2>
+					<svg viewBox="0 0 48 40" aria-hidden="true">
+						<use id="encounter-icon" />
+					</svg>
+				</header>
+				<p>
+					<svg viewBox="0 0 24 24" aria-hidden="true">
+						<path d="M10 5 3 12l7 7M14 5l7 7-7 7M3 12h18" />
+					</svg>
+					<span id="encounter-dodge"></span>
+				</p>
+				<p>
+					<svg viewBox="0 0 24 24" aria-hidden="true">
+						<circle cx="12" cy="12" r="8" />
+						<path d="M12 0v7m0 10v7M0 12h7m10 0h7" />
+						<circle cx="12" cy="12" r="1" />
+					</svg>
+					<span id="encounter-attack"></span>
+				</p>
+				<button id="encounter-resume">Press Space or click</button>
 			</div>
 		</section>
 		<section id="hud" hidden>

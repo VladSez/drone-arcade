@@ -19,7 +19,13 @@ import {
 	startRun,
 	update,
 } from './simulation.ts'
-import { HOUND_SCALE, SENTINEL_SCALE, robots } from './ground.ts'
+import { type Enemy, HOUND_SCALE, SENTINEL_SCALE, robots } from './ground.ts'
+import {
+	type Encounter,
+	ENCOUNTERS,
+	encounterKeyDown,
+	firstEncounter,
+} from './encounters.ts'
 import {
 	burst,
 	enableSound,
@@ -47,11 +53,26 @@ const action = element('action')
 const menu = element('menu')
 const hud = element('hud')
 const briefing = element('briefing')
+const intro = element('encounter')
+const resume = element('encounter-resume')
+const target = element('encounter-target')
+const seen = new Set<Enemy>()
+const ENEMIES = ['drone', 'hound', 'sentinel'] as const
+const ENCOUNTER_LEAD_MS = 350
+const ZOOM_MS = 420
+const ENEMY_PAUSE_SECONDS = 0.6
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
 const ALERT_TIME = 4
 const keys = new Set<string>()
 let difficulty = 0
 let run = startRun('Normal')
-let state: 'menu' | 'briefing' | 'active' | 'paused' | 'over' = 'menu'
+type Introduction = Encounter & { zoomAt: number }
+type GameState =
+	'menu' | 'briefing' | 'active' | Introduction | 'paused' | 'over'
+function isIntroduction(state: GameState): state is Introduction {
+	return typeof state === 'object'
+}
+let state: GameState = 'menu'
 let aiming = false
 let yaw = 0
 let pitch = 0
@@ -115,8 +136,11 @@ element('difficulty').onclick = () => {
 let bodycam = true
 try {
 	bodycam = localStorage.getItem('dead-air-camera') !== 'clean'
+	for (const enemy of ENEMIES) {
+		if (localStorage.getItem('dead-air-seen-' + enemy) === '1') seen.add(enemy)
+	}
 } catch {
-	// Without storage, every visit starts with the bodycam.
+	// Without storage, camera and encounter preferences last for this visit.
 }
 function showCamera() {
 	element('lens').textContent = bodycam ? 'Bodycam' : 'Clean'
@@ -217,7 +241,7 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 		element('accuracy').title = shots
 			? `${hits} of ${shots} hit`
 			: 'No shells fired'
-		for (const kind of ['drone', 'hound', 'sentinel'] as const) {
+		for (const kind of ENEMIES) {
 			const count = element(kind + 's')
 			count.textContent = String(downed[kind])
 			const label = count.nextElementSibling
@@ -228,6 +252,7 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 	}
 	function stop(paused: boolean) {
 		state = paused ? 'paused' : 'over'
+		intro.hidden = true
 		keys.clear()
 		aiming = false
 		edgeTurn = 0
@@ -315,14 +340,54 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 		briefing.hidden = true
 		hud.hidden = false
 		lastTime = performance.now()
-		if (world.requestPointerLock) {
+		if (world.requestPointerLock && document.pointerLockElement !== world) {
 			world
 				.requestPointerLock()
 				?.catch(() =>
 					message('Mouse to look  ·  E for power  ·  R to reload', 3),
 				)
 		}
+		checkEncounter()
 		frameId = requestAnimationFrame(frame)
+	}
+	function checkEncounter() {
+		const encounter = firstEncounter(run, seen, camera, (subject) =>
+			view.focusPoint(run, subject),
+		)
+		if (!encounter) return
+		const { enemy, distance } = encounter
+		state = { ...encounter, zoomAt: performance.now() + ENCOUNTER_LEAD_MS }
+		quiet()
+		target.hidden = true
+		jumpTime = edgeTurn = 0
+		const { marker, dodge, attack } = ENCOUNTERS[enemy]
+		element('encounter-name').textContent = enemy
+		element('encounter-range').textContent = distance.toFixed(1) + ' m'
+		element('encounter-icon').setAttribute('href', '#' + enemy + '-icon')
+		element('encounter-marker').textContent = marker
+		element('encounter-dodge').textContent = dodge
+		element('encounter-attack').textContent = attack
+		resume.onclick = () => {
+			if (intro.hidden) return
+			cancelAnimationFrame(frameId)
+			seen.add(enemy)
+			try {
+				localStorage.setItem('dead-air-seen-' + enemy, '1')
+			} catch {
+				// The in-memory set still covers retries.
+			}
+			intro.hidden = true
+			run.enemiesPausedUntil = run.time + ENEMY_PAUSE_SECONDS
+			begin()
+		}
+	}
+	function zoom(encounter: Encounter, progress: number) {
+		const { x, y, size } = view.drawEncounter(encounter, progress)
+		target.hidden = progress < 0.9
+		if (target.hidden) return
+		target.style.left = 50 + x * 50 + '%'
+		target.style.top = 50 - y * 50 + '%'
+		target.style.width = size * 100 + 'vh'
 	}
 	function restart() {
 		if (state !== 'paused') return
@@ -331,19 +396,29 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 	button.onclick = () => (state === 'paused' ? begin() : brief())
 	element('go').onclick = begin
 	window.addEventListener('resize', () => {
+		if (isIntroduction(state) && !target.hidden) zoom(state, 1)
 		if (state !== 'briefing') return
 		draw(run, 0, false, 0)
 		placePins()
 	})
 	element('restart').onclick = restart
 	document.addEventListener('pointerlockchange', () => {
-		if (!document.pointerLockElement && state === 'active') stop(true)
+		if (
+			!document.pointerLockElement &&
+			(state === 'active' || isIntroduction(state))
+		)
+			stop(true)
 	})
 	window.addEventListener('blur', () => {
-		if (state === 'active') stop(true)
+		if (state === 'active' || isIntroduction(state)) stop(true)
 	})
 	window.addEventListener('keydown', (event) => {
 		if (guide?.open) return
+		if (isIntroduction(state)) {
+			event.preventDefault()
+			if (encounterKeyDown(keys, event) === 'dismiss') resume.click()
+			return
+		}
 		if (event.repeat) return
 		const key = event.code
 		if (key === 'KeyM') mute()
@@ -364,12 +439,17 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 		if (key === 'KeyJ') pullTrigger()
 	})
 	window.addEventListener('keyup', (event) => keys.delete(event.code))
-	world.oncontextmenu = (e) => e.preventDefault()
-	world.onmousedown = (e) => {
-		if (state !== 'active') return
-		if (e.button === 2) aiming = true
-		if (e.button === 0) pullTrigger()
-	}
+	world.oncontextmenu = intro.oncontextmenu = (event) => event.preventDefault()
+	window.addEventListener('mousedown', (event) => {
+		if (isIntroduction(state)) {
+			event.preventDefault()
+			resume.click()
+			return
+		}
+		if (state !== 'active' || event.target !== world) return
+		if (event.button === 2) aiming = true
+		if (event.button === 0) pullTrigger()
+	})
 	window.addEventListener('mouseup', (event) => {
 		if (event.button === 2) aiming = false
 	})
@@ -641,10 +721,28 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 		})
 	}
 	function frame(time: number) {
-		if (state !== 'active') return
-		const dt = Math.min(0.1, Math.max(0, (time - lastTime) / 1000))
+		if (state !== 'active' && !isIntroduction(state)) return
+		if (isIntroduction(state)) {
+			if (time < state.zoomAt) {
+				frameId = requestAnimationFrame(frame)
+				return
+			}
+			intro.hidden = false
+			const progress = reducedMotion.matches
+				? 1
+				: T.MathUtils.clamp((time - state.zoomAt) / ZOOM_MS, 0, 1)
+			zoom(state, progress)
+			if (progress < 1) frameId = requestAnimationFrame(frame)
+			else {
+				tone(840, 420, 0.13, 0.09)
+				tone(1250, 1150, 0.11, 0.05, 0.12)
+				resume.focus()
+			}
+			return
+		}
+		const dt = T.MathUtils.clamp((time - lastTime) / 1000, 0, 0.1)
 		lastTime = time
-		const steps = Math.max(1, Math.ceil(dt * 90))
+		const steps = Math.ceil(dt * 90)
 		for (let i = 0; i < steps && run.health; i++) {
 			tick(dt / steps)
 			if (run.won) {
@@ -663,6 +761,7 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 		}
 		clatter(run, draw(run, dt, aiming, stride))
 		updateHud()
+		if (seen.size < ENEMIES.length) checkEncounter()
 		frameId = requestAnimationFrame(frame)
 	}
 	draw(run, 0, false, 0)
