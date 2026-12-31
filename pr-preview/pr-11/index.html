@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="UTF-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<meta name="theme-color" content="#090d0d" />
+		<title>Dead Air — Depot 07</title>
+		<meta
+			name="description"
+			content="Restore power, survive the machines and escape through Gate 07. A first-person survival game you play in your browser."
+		/>
+		<!-- Link previews need absolute URLs. -->
+		<meta property="og:type" content="website" />
+		<meta property="og:site_name" content="Dead Air" />
+		<meta property="og:title" content="Dead Air — Depot 07" />
+		<meta
+			property="og:description"
+			content="Restore power, survive the machines and escape through Gate 07. A first-person survival game you play in your browser."
+		/>
+		<meta property="og:url" content="https://vladsez.github.io/drone-arcade/" />
+		<meta
+			property="og:image"
+			content="https://vladsez.github.io/drone-arcade/og.jpg"
+		/>
+		<meta property="og:image:type" content="image/jpeg" />
+		<meta property="og:image:width" content="1200" />
+		<meta property="og:image:height" content="630" />
+		<meta
+			property="og:image:alt"
+			content="Dead Air: a shotgun raised at a red-eyed drone and an armed robot in a train depot"
+		/>
+		<meta name="twitter:card" content="summary_large_image" />
+		<meta name="color-scheme" content="dark" />
+		<link rel="icon" href="data:," />
+		<link rel="prefetch" href="./victory.webp" as="image" />
+		<link rel="prefetch" href="./defeat.webp" as="image" />
+		<link
+			rel="preload"
+			href="./assets/anton-latin-400-normal-CT-xMXpU.woff2"
+			as="font"
+			type="font/woff2"
+			crossorigin
+		/>
+		<link
+			rel="preload"
+			href="./assets/ibm-plex-mono-latin-500-normal-D2yMuP1p.woff2"
+			as="font"
+			type="font/woff2"
+			crossorigin
+		/>
+		<!-- Linked here, not imported by the script, so it applies before first paint. -->
+		<script type="module" crossorigin src="./assets/index-CVJy29pV.js"></script>
+		<link rel="stylesheet" crossorigin href="./assets/index-CBTJ2Oey.css">
+	</head>
+	<body>
+		<canvas id="world" aria-label="Depot 07"></canvas>
+		<main id="menu">
+			<header>
+				<div class="kicker">
+					<i></i> DEPOT 07 <span></span> <b id="mode"></b>
+				</div>
+				<div class="tools">
+					<button id="sound" aria-label="Mute" title="Sound (M)">
+						<svg viewBox="0 0 24 24">
+							<path d="M3 9h4l5-4v14l-5-4H3z M16 8q4 4 0 8 M19 5q7 7 0 14" />
+						</svg>
+					</button>
+					<button
+						id="fullscreen"
+						aria-label="Toggle fullscreen"
+						title="Fullscreen (F)"
+					>
+						<svg viewBox="0 0 24 24">
+							<path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6" />
+						</svg>
+					</button>
+				</div>
+			</header>
+			<div class="panel">
+				<h1 id="title">DEAD <em>AIR</em></h1>
+				<p id="brief">
+					Restore power. Survive the machines.<br />Escape through Gate 07.
+				</p>
+				<div id="stats" hidden>
+					<div class="figures">
+						<div>
+							<strong><span id="time"></span><small>s</small></strong
+							><span id="time-label">Survived</span>
+						</div>
+						<div><strong id="kills"></strong>Destroyed</div>
+						<div>
+							<strong
+								><span id="accuracy"></span
+								><small id="percent">%</small></strong
+							>Accuracy
+						</div>
+					</div>
+					<div class="downed">
+						<div>
+							<svg viewBox="0 0 48 40" aria-hidden="true">
+								<path
+									d="M1 12a8 3.6 0 1 0 16 0a8 3.6 0 1 0-16 0M31 12a8 3.6 0 1 0 16 0a8 3.6 0 1 0-16 0M1 29a9 4.2 0 1 0 18 0a9 4.2 0 1 0-18 0M29 29a9 4.2 0 1 0 18 0a9 4.2 0 1 0-18 0"
+								/>
+								<path
+									d="M9 11h2l9 5h8l9-5h2l-8 9 8 8h-3l-8-4-2 8h-4l-2-8-8 4H9l8-8z"
+								/>
+								<circle cx="24" cy="20" r="2.6" />
+							</svg>
+							<strong id="drones"></strong><span>Drones</span>
+						</div>
+						<div>
+							<svg viewBox="0 0 48 40" aria-hidden="true">
+								<path
+									d="M2 13l6-5 7 1 3 3 17-1 6-4 2 3-4 5 1 6 4 6-2 9h-4l1-8-6-6-12 1-4 5 1 8h-4l-2-9 2-8-3-5-7 2z"
+								/>
+								<circle cx="6.5" cy="11.4" r="1.5" />
+							</svg>
+							<strong id="hounds"></strong><span>Hounds</span>
+						</div>
+						<div>
+							<svg viewBox="0 0 48 40" aria-hidden="true">
+								<path
+									d="M20 2h8l1 6-2 3h7l3 5-2 7h9v3H33l-2-2-1 4 3 11h-5l-4-10-4 10h-5l3-12-1-7-3 6-4-2 4-12 4-1h3l-2-3z"
+								/>
+								<circle cx="24" cy="6" r="1.6" />
+							</svg>
+							<strong id="sentinels"></strong><span>Sentinels</span>
+						</div>
+					</div>
+				</div>
+				<div id="settings">
+					<button id="difficulty">Difficulty <b id="level">Normal</b></button>
+					<button id="camera" title="Switch camera (B)">
+						Camera <b id="lens">Bodycam</b>
+					</button>
+				</div>
+				<button id="start" disabled>
+					<span id="action">Loading depot</span>
+					<svg viewBox="0 0 24 24" aria-hidden="true">
+						<path class="forward" d="M3 12h18m-8-8 8 8-8 8" />
+						<path class="retry" d="M3 10a9 9 0 1 1 1 7M3 4v6h6" />
+					</svg>
+				</button>
+				<div class="more">
+					<button id="restart" title="Restart (R)" hidden>Restart run</button>
+					<button id="quit" hidden>
+						<svg viewBox="0 0 24 24" aria-hidden="true">
+							<path d="M9 5l-7 7 7 7M2 12h14q5 0 5-5" />
+						</svg>
+						Main menu
+					</button>
+				</div>
+			</div>
+			<footer id="menu-footer">
+				<button id="controls">
+					<svg viewBox="0 0 24 24">
+						<rect x="1" y="5" width="22" height="14" rx="1" />
+						<path
+							d="M5 9h1m2 0h1m2 0h1m2 0h1m2 0h1M5 12h1m2 0h1m2 0h1m2 0h1m2 0h1M8 15h8"
+						/></svg
+					>Controls
+				</button>
+				<a
+					class="source"
+					href="https://github.com/VladSez/drone-arcade"
+					target="_blank"
+					rel="noopener"
+					title="Source code on GitHub"
+				>
+					<svg viewBox="0 0 24 24" aria-hidden="true">
+						<path
+							d="M9 19c-5 1.5-5-2.5-7-3m14 6v-3.9a3.4 3.4 0 0 0-.9-2.6c3.1-.4 6.4-1.5 6.4-7A5.4 5.4 0 0 0 20 4.8 5 5 0 0 0 19.9 1S18.7.7 16 2.5a13.4 13.4 0 0 0-7 0C6.3.7 5.1 1 5.1 1A5 5 0 0 0 5 4.8a5.4 5.4 0 0 0-1.5 3.7c0 5.5 3.3 6.7 6.4 7A3.4 3.4 0 0 0 9 18.1V22"
+						/></svg
+					>GitHub
+				</a>
+				<div class="record">
+					<svg viewBox="0 0 24 24" aria-hidden="true">
+						<path
+							d="M6 3h12v5a6 6 0 0 1-12 0ZM6 5H2q0 7 5 7m11-7h4q0 7-5 7M12 14v4m-5 3h10m-8 0 3-3 3 3"
+						/>
+					</svg>
+					<span id="best"></span>
+				</div>
+			</footer>
+		</main>
+		<dialog id="guide">
+			<h2>Controls</h2>
+			<dl>
+				<dt>Move / sprint</dt>
+				<dd>W A S D / Shift</dd>
+				<dt>Jump</dt>
+				<dd>Space</dd>
+				<dt>Look</dt>
+				<dd>Mouse / arrows</dd>
+				<dt>Fire / aim</dt>
+				<dd>Left / right click</dd>
+				<dt>Reload / power box</dt>
+				<dd>R / hold E</dd>
+				<dt>Pause / restart</dt>
+				<dd>Esc or P / then R</dd>
+				<dt>Sound / fullscreen</dt>
+				<dd>M / F</dd>
+				<dt>Bodycam on / off</dt>
+				<dd>B</dd>
+			</dl>
+			<p>
+				Hold E beside both power boxes. Survive 22 seconds, then reach gate 07.
+				Orange cases contain four shells each. Two green medkits restore 35
+				health each, once per run.
+			</p>
+			<p>
+				Drones aim ahead of you. Shoot when the eye flashes or change direction
+				as the dive begins.
+			</p>
+			<p>
+				Hounds crouch before they jump. Hit a leg to slow them down. Shoot off a
+				sentinel’s hand to cut its burst to one round. Take its head or hit the
+				same leg twice to drop it and collect four shells.
+			</p>
+			<p>
+				Small wooden boxes splinter on impact. Large crates stop rifle fire and
+				diving drones. Shoot wreckage to break it apart. Clear a group to earn a
+				shell for every enemy after the first.
+			</p>
+			<form method="dialog"><button>Back</button></form>
+		</dialog>
+		<section id="briefing" aria-labelledby="goal" hidden>
+			<div class="pin">1 &nbsp;Power box A</div>
+			<div class="pin">1 &nbsp;Power box B</div>
+			<div class="pin exit">3 &nbsp;Gate 07</div>
+			<header>
+				<h1 id="goal">Get out of Depot 07</h1>
+				<p>
+					Machines are hunting you. Restore the power and escape through the
+					gate.
+				</p>
+			</header>
+			<div class="orders">
+				<ol>
+					<li>
+						<h2>Restore power</h2>
+						<p>Go to boxes A and B. Stand close and hold E at each one.</p>
+					</li>
+					<li>
+						<h2>Stay alive for 22 seconds</h2>
+						<p>The gate opens slowly. Use large crates as cover.</p>
+					</li>
+					<li>
+						<h2>Reach gate 07</h2>
+						<p>Run to the green exit sign at the far end of the depot.</p>
+					</li>
+				</ol>
+				<div class="ready">
+					<ul>
+						<li>
+							<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span
+							>Move
+						</li>
+						<li><kbd>Shift</kbd>Sprint</li>
+						<li><kbd>Space</kbd>Jump</li>
+						<li><kbd>Mouse</kbd>Look</li>
+						<li><kbd>Left click</kbd>Fire</li>
+						<li><kbd>Right click</kbd>Aim</li>
+						<li><kbd>R</kbd>Reload</li>
+						<li><kbd>E</kbd>Hold for power</li>
+					</ul>
+					<button id="go">Start run</button>
+				</div>
+			</div>
+		</section>
+		<section id="hud" hidden>
+			<div id="mission">
+				<div>Restore power <span id="restored"></span> / 2</div>
+				<div>Survive <span id="countdown"></span> seconds</div>
+				<div>Reach gate 07</div>
+			</div>
+			<div id="wave"></div>
+			<div id="markers"></div>
+			<div id="threat"></div>
+			<div id="reticle"></div>
+			<div id="prompt">
+				<span id="hint"></span> <kbd id="hint-key"></kbd>
+				<span id="hint-end"></span>
+			</div>
+			<div id="death" hidden>
+				<strong>You died</strong>
+				<span id="killer"></span>
+			</div>
+			<div id="alerts">
+				<div id="health-alert" class="alert">
+					<strong>Low health</strong>
+				</div>
+				<div id="ammo-alert" class="alert">
+					<strong id="ammo-title"></strong>
+				</div>
+			</div>
+			<div id="vitals">HP <strong id="health"></strong></div>
+			<div id="ammo">
+				<strong id="shells"></strong> /
+				<span id="reserve"></span>
+			</div>
+		</section>
+	</body>
+</html>
