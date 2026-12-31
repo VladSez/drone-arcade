@@ -23,6 +23,8 @@ Use Node 24 and pnpm 10. Run `pnpm install --frozen-lockfile` and `pnpm dev`, th
 
 A briefing explains the three objectives and the controls before each run. Nothing moves until you press Start run. During play, a checklist in the top left highlights the current objective.
 
+The first time a nearby enemy comes into view, play freezes and the camera zooms in from your position. A small tactical card shows how to dodge and where to aim. The card waits for a clear view within 7.5 m for drones, 5.5 m for hounds and 10 m for sentinels. Press any key or click anywhere to resume. That input only dismisses the card. The browser remembers which introductions you dismissed. Reduced motion skips the camera movement.
+
 A warning appears for four seconds when one more drone hit would end the run, and again when you are down to three shells, counting loaded and spare. After that, the health or ammo panel stays orange. While ammo is low, the remaining cases are marked at any range, and while health is low, so are the two medkits.
 
 The first drone comes alone, then a pair, then two hounds. The first restored switch brings a sentinel, and mixed groups of up to three attack while the gate opens. Destroy a whole group to earn a shell for every enemy after the first. Use the countdown between waves to reload.

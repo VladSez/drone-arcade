@@ -982,3 +982,207 @@ kbd {
 		justify-content: center;
 	}
 }
+
+/* Leave the wave and player status visible around the close-up. */
+#encounter:not([hidden]) + #hud > :not(#vitals, #ammo, #wave) {
+	display: none;
+}
+#encounter {
+	font-size: clamp(13px, min(1.22vw, 2.25vh), 23px);
+	text-transform: uppercase;
+	position: fixed;
+	inset: 0 auto 0 3.6vw;
+	margin-block: auto;
+	height: fit-content;
+	width: min(22em, 38vw);
+}
+.intel {
+	padding: 0 1.35em;
+	background:
+		linear-gradient(115deg, #121b1ef5, #070b0eef),
+		url('/materials/metal_plate_02_diffuse.jpg') center / cover;
+	border-left: 0.25em solid var(--hot);
+	box-shadow: inset 0 0 0 1px #effaff40;
+	clip-path: polygon(
+		0 0,
+		calc(100% - 1em) 0,
+		100% 1em,
+		100% calc(100% - 1em),
+		calc(100% - 1em) 100%,
+		0 100%
+	);
+}
+.intel-strip,
+.intel header,
+.intel p {
+	display: flex;
+	align-items: center;
+	gap: 0.8em;
+}
+.intel-strip {
+	margin: 0 -1.35em;
+	background: linear-gradient(90deg, #ff602a33, #ff602a06);
+	border-bottom: 1px solid #ff602a77;
+}
+.intel-strip span {
+	font-size: 0.79em;
+	letter-spacing: 0.12em;
+	padding: 0.6em 1.6em;
+}
+.intel-strip span:first-child {
+	background: var(--hot);
+	color: #130c06;
+	font-weight: 700;
+	clip-path: polygon(0 0, 100% 0, calc(100% - 1em) 100%, 0 100%);
+}
+#encounter-range {
+	margin-left: auto;
+	color: #ffac74;
+}
+.intel header {
+	justify-content: space-between;
+	margin: 1em 0;
+}
+#encounter-name {
+	font-size: 3.05em;
+	line-height: 1.1;
+	margin: 0;
+	transform: skew(-5deg);
+}
+.intel header svg {
+	width: 3.4em;
+	height: 2.85em;
+	fill: currentColor;
+	stroke: none;
+	color: #f4eddd;
+}
+.intel p {
+	margin: 0.65em 0;
+	font:
+		500 1.03em/1.26 Arial,
+		sans-serif;
+	text-shadow: none;
+}
+.intel p svg {
+	flex: none;
+	width: 1.3em;
+	height: 1.3em;
+	color: #ff7b44;
+	stroke-width: 2;
+}
+#encounter-resume {
+	width: 100%;
+	margin-top: 1.3em;
+	padding: 1em 0;
+	border-top: 1px solid #e8e4d635;
+	font-size: 0.84em;
+	letter-spacing: 0.1em;
+}
+#encounter-resume::after {
+	content: '';
+	margin-left: auto;
+	width: 4.5em;
+	height: 0.9em;
+	background: repeating-linear-gradient(
+		-60deg,
+		#ff7738ba 0 0.32em,
+		transparent 0.34em 0.58em
+	);
+}
+#encounter-resume:focus-visible {
+	outline: none;
+	color: var(--hot);
+}
+#encounter-target {
+	position: fixed;
+	min-width: 2em;
+	aspect-ratio: 1;
+	translate: -50% -50%;
+	color: #ff762e;
+	filter: drop-shadow(0 1px 3px #000b);
+}
+#encounter-target svg {
+	display: block;
+	width: 100%;
+	height: 100%;
+	stroke-width: 4;
+	stroke-linecap: square;
+}
+#encounter-marker {
+	position: absolute;
+	left: calc(100% + 3.7em);
+	bottom: calc(100% + 0.7em);
+	padding: 0.18em 0.55em;
+	background: #090f12ed;
+	border-bottom: 2px solid var(--hot);
+	white-space: nowrap;
+	font: inherit;
+	font-size: 0.83em;
+	letter-spacing: 0.09em;
+	color: #fff6e3;
+}
+#encounter-marker::before {
+	content: '';
+	position: absolute;
+	top: 100%;
+	right: 100%;
+	width: 2.6em;
+	height: 1.2em;
+	border-top: 2px solid var(--hot);
+	border-left: 2px solid var(--hot);
+	transform: skewX(-39deg);
+	transform-origin: top left;
+}
+@media (max-aspect-ratio: 1/1) {
+	#encounter {
+		top: auto;
+		bottom: 15%;
+		width: min(23em, 92vw);
+	}
+	#encounter-marker {
+		font-size: min(0.83em, 3vw);
+	}
+}
+@media (max-width: 580px) {
+	#encounter:not([hidden]) + #hud > #wave {
+		display: none;
+	}
+}
+@media (max-height: 540px) {
+	#encounter {
+		font-size: clamp(10px, 2vw, 13px);
+	}
+	.intel header {
+		margin: 0.6em 0;
+	}
+	#encounter-name {
+		font-size: 2.2em;
+	}
+	#encounter-resume {
+		margin-top: 0.6em;
+		padding-block: 0.6em;
+	}
+}
+@media (prefers-reduced-motion: no-preference) {
+	.intel {
+		animation: intel-in 0.24s ease-out;
+	}
+	#encounter-target {
+		animation: acquire 0.18s ease-out backwards;
+	}
+	#encounter-marker {
+		animation: arrive 0.16s 0.12s backwards;
+	}
+}
+@keyframes intel-in {
+	from {
+		opacity: 0;
+		transform: translateX(-1.6em);
+	}
+}
+@keyframes acquire {
+	from {
+		opacity: 0;
+		transform: scale(1.6);
+	}
+}

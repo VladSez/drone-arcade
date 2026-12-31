@@ -357,5 +357,5 @@ export function makeHound() {
 		leftRear: legs[2],
 		rightRear: legs[3],
 	}
-	return { root, update, armor, limbs, cut: CUT }
+	return { root, update, armor, limbs, head, cut: CUT }
 }
