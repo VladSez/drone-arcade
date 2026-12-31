@@ -24,8 +24,33 @@ import {
 	type Sentinel,
 } from './ground.ts'
 
-export const CAPACITY = 5
-export const LOAD_TIME = 0.62
+/** How a gun shoots and handles. Each run carries one. */
+export type Weapon = {
+	pellets: number
+	/** Radius of the pattern at one metre, from the hip and aimed. */
+	spread: number
+	aimSpread: number
+	/** Multiplies what each pellet does to robots and crates. */
+	damage: number
+	/** Seconds between shots. */
+	cooldown: number
+	capacity: number
+	/** Seconds to load one round. */
+	loadTime: number
+	/** How far the gun and the view kick, where 1 is the shotgun. */
+	recoil: number
+}
+export const SHOTGUN: Weapon = {
+	pellets: 16,
+	spread: 0.085,
+	aimSpread: 0.048,
+	damage: 1,
+	cooldown: 0.78,
+	capacity: 5,
+	loadTime: 0.62,
+	recoil: 1,
+}
+export const LOAD_TIME = SHOTGUN.loadTime
 export const GATE_TIME = 22
 export const MAX_DRONES = 3
 export const SPRINT_SPEED = 6.35
@@ -68,10 +93,11 @@ const PACING = {
 	Veteran: { interval: 5.85, gap: 1, rate: 1.18, damage: 50 },
 } as const
 
-export function startRun(difficulty: Difficulty) {
+export function startRun(difficulty: Difficulty, weapon = SHOTGUN) {
 	const player = new Vector3(0, EYE_HEIGHT, 13)
 	return {
 		difficulty,
+		weapon,
 		health: 100,
 		killer: undefined as Enemy | undefined,
 		time: 0,
@@ -80,7 +106,7 @@ export function startRun(difficulty: Difficulty) {
 		shots: 0,
 		/** Shells with at least one pellet on an enemy. */
 		hits: 0,
-		shells: CAPACITY,
+		shells: weapon.capacity,
 		reserve: difficulty === 'Rookie' ? 13 : 7,
 		reload: 0,
 		reloadQueued: false,
@@ -130,6 +156,9 @@ export type Drone = {
 	attackIn: number
 	cue?: 'warning' | 'launch'
 	dive?: Vector3
+	/** Multiply its speed and the damage it does. Both default to 1. */
+	pace?: number
+	power?: number
 }
 
 /** Leave the ground. Returns false in the air or just after landing. */
@@ -258,21 +287,23 @@ export function lowAmmo(run: Run) {
 
 /** The pump action must finish before the next shell can be inserted. */
 export function reload(run: Run) {
-	if (run.reload > 0 || run.shells === CAPACITY || !run.reserve) return false
+	if (run.reload > 0 || run.shells >= run.weapon.capacity || !run.reserve)
+		return false
 	if (run.cooldown > 0) {
 		run.reloadQueued = true
 		return false
 	}
 	run.reloadQueued = false
-	run.reload = LOAD_TIME
+	run.reload = run.weapon.loadTime
 	return true
 }
 
 export function fire(run: Run, direction: Vector3, aiming: boolean) {
 	if (run.cooldown > 0 || !run.shells) return
+	const { weapon } = run
 	run.reload = 0
 	run.shots++
-	run.cooldown = 0.78
+	run.cooldown = weapon.cooldown
 	run.shells--
 	const impacts = []
 	const wounds = new Map<
@@ -291,10 +322,12 @@ export function fire(run: Run, direction: Vector3, aiming: boolean) {
 	const boxHits = new Map<Box3, Impact & { damage: number }>()
 	const right = new Vector3(-direction.z, 0, direction.x).normalize()
 	const up = right.clone().cross(direction)
-	for (let i = 0; i < 16; i++) {
+	for (let i = 0; i < weapon.pellets; i++) {
 		// Stratify the pattern so a well centred shot always connects.
 		const angle = 2.4 * i + run.shots
-		const spread = Math.sqrt(i / 15) * (aiming ? 0.048 : 0.085)
+		const spread =
+			Math.sqrt(i / Math.max(1, weapon.pellets - 1)) *
+			(aiming ? weapon.aimSpread : weapon.spread)
 		const aim = direction
 			.clone()
 			.addScaledVector(right, Math.cos(angle) * spread)
@@ -305,10 +338,11 @@ export function fire(run: Run, direction: Vector3, aiming: boolean) {
 			box,
 			piece,
 			robot,
-			damage,
+			damage: contact,
 			zone,
 			drone: hit,
 		} = shotHit(run, ray)
+		const damage = contact * weapon.damage
 		const position = ray.at(distance, new Vector3())
 		if (piece) {
 			const impact = debrisHits.get(piece) ?? {
@@ -344,7 +378,7 @@ export function fire(run: Run, direction: Vector3, aiming: boolean) {
 				damage: 0,
 			}
 			// Give the centre pellet the deciding vote on an even split at the seam.
-			impact.damage += i === 0 ? 2 : 1
+			impact.damage += (i === 0 ? 2 : 1) * weapon.damage
 			boxHits.set(box, impact)
 		}
 		impacts.push({ position, hit: Boolean(hit), robot, box, piece })
@@ -393,7 +427,7 @@ function advanceDrone(run: Run, drone: Drone, dt: number) {
 	const towards = run.player.clone().sub(position)
 	const distance = towards.length()
 	if (!drone.dive) {
-		const { rate } = PACING[run.difficulty]
+		const rate = PACING[run.difficulty].rate * (drone.pace ?? 1)
 		drone.attackIn -= dt * rate
 		if (drone.attackIn > 0) {
 			towards.y = 0
@@ -451,7 +485,7 @@ function advanceDrone(run: Run, drone: Drone, dt: number) {
 	}
 	position.addScaledVector(drone.dive, dt)
 	if (position.distanceTo(run.player) > 0.88) return true
-	hurt(run, PACING[run.difficulty].damage, 'drone')
+	hurt(run, PACING[run.difficulty].damage * (drone.power ?? 1), 'drone')
 	return false
 }
 

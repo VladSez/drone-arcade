@@ -74,7 +74,7 @@ export function makeDischarge(scene: T.Scene, gun: T.Group, hull: T.Group) {
 			smoke.scale.setScalar(0.23 + Math.sqrt(age) * 0.93)
 			smoke.material.uniforms.age.value = age
 		}
-		if (shots > lastCycle && age > 0.31) {
+		if (shots > lastCycle && age > 0.4 * run.weapon.cooldown) {
 			lastCycle = shots
 			const spent = cases[shots % cases.length]
 			spent.mesh.visible = true

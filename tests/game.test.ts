@@ -8,6 +8,7 @@ import {
 	GATE_TIME,
 	LOAD_TIME,
 	SWITCHES,
+	SHOTGUN,
 	SPRINT_SPEED,
 	fire,
 	jump,
@@ -1012,5 +1013,52 @@ test('a drone shot down beside a crate takes the near half with it', () => {
 		assert.equal(run.kills, 1)
 		assert.equal(run.smashed.has(right), breaks)
 		assert.ok(run.boxes.has(left))
+	}
+})
+
+test('a run uses the stats of the weapon it carries', () => {
+	const weapon = {
+		...SHOTGUN,
+		pellets: 1,
+		spread: 0,
+		damage: 5,
+		cooldown: 0.1,
+		capacity: 3,
+		loadTime: 0.2,
+	}
+	const run = startRun('Normal', weapon)
+	run.spawnIn = 999
+	drop(run, 'sentinel', 0)
+	const [sentinel] = run.sentinels
+	sentinel.position.set(run.player.x, 0, run.player.z - 4)
+	const chest = sentinel.position.clone().setY(1.36 * SENTINEL_SCALE)
+	const direction = chest.sub(run.player).normalize()
+	const { health } = sentinel
+	assert.equal(fire(run, direction, false)?.length, 1)
+	assert.equal(health - sentinel.health, 5)
+	assert.equal(run.shells, 2)
+	assert.equal(fire(run, direction, false), undefined)
+	advance(run, 0.11)
+	assert.ok(fire(run, direction, false))
+	advance(run, 0.11)
+	reload(run)
+	advance(run, 0.45)
+	assert.equal(run.shells, 3)
+})
+
+test('robots told to wait stand still, then attack', () => {
+	for (const kind of ['hound', 'sentinel'] as const) {
+		const run = startRun('Normal')
+		run.spawnIn = 999
+		drop(run, kind, 0)
+		const [robot] = [...run.hounds, ...run.sentinels]
+		robot.position.set(0, 0, 7)
+		robot.state = kind === 'hound' ? 'chase' : 'walk'
+		robot.wait = 10
+		advance(run, 9.9)
+		assert.equal(run.health, 100)
+		assert.ok(robot.position.distanceTo(new Vector3(0, 0, 7)) < 0.01)
+		advance(run, 8)
+		assert.ok(run.health < 100, kind + ' attacks after waiting')
 	}
 })

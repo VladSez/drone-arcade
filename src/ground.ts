@@ -72,6 +72,11 @@ type Body = {
 	timer: number
 	health: number
 	flank: number
+	/** Multiply its speed and the damage it does. Both default to 1. */
+	pace?: number
+	power?: number
+	/** Seconds it stands and watches the player before it first attacks. */
+	wait?: number
 }
 export type Hound = Body & {
 	kind: 'hound'
@@ -173,6 +178,12 @@ function turn(robot: Robot, direction: Vector3, amount: number) {
 	return Math.abs(error)
 }
 
+/** Stand still and face the player. */
+function watch(robot: Robot, towards: Vector3, dt: number) {
+	robot.speed = MathUtils.damp(robot.speed, 0, 10, dt)
+	turn(robot, towards, dt * 3.4)
+}
+
 function falling(run: Run, robot: Robot, dt: number) {
 	robot.fall += 9.81 * dt
 	robot.position.y -= robot.fall * dt
@@ -266,7 +277,8 @@ function hidingFrom(run: Run, hound: Hound, towards: Vector3) {
 }
 
 function advanceHound(run: Run, hound: Hound, dt: number) {
-	const { rate, bite } = PACING[run.difficulty]
+	const rate = PACING[run.difficulty].rate * (hound.pace ?? 1)
+	const bite = PACING[run.difficulty].bite * (hound.power ?? 1)
 	hound.timer += dt
 	const towards = new Vector3().subVectors(run.player, hound.position).setY(0)
 	const distance = towards.length()
@@ -286,6 +298,10 @@ function advanceHound(run: Run, hound: Hound, dt: number) {
 		return
 	}
 	if (hound.state === 'chase') {
+		if (hound.wait) {
+			watch(hound, towards, dt)
+			return
+		}
 		const open = openGround(hound.position, run.player, run.obstacles)
 		if (open) step.copy(towards).normalize()
 		else heading(hound.position, run.player, step, run.obstacles)
@@ -514,7 +530,8 @@ export function trace(run: Run, sentinel: Sentinel, sweep = 0) {
 }
 
 function advanceSentinel(run: Run, sentinel: Sentinel, dt: number) {
-	const { rate, round } = PACING[run.difficulty]
+	const rate = PACING[run.difficulty].rate * (sentinel.pace ?? 1)
+	const round = PACING[run.difficulty].round * (sentinel.power ?? 1)
 	sentinel.timer += dt
 	const towards = new Vector3()
 		.subVectors(run.player, sentinel.position)
@@ -532,6 +549,10 @@ function advanceSentinel(run: Run, sentinel: Sentinel, dt: number) {
 		return
 	}
 	if (state === 'walk') {
+		if (sentinel.wait) {
+			watch(sentinel, towards, dt)
+			return
+		}
 		heading(sentinel.position, run.player, step, run.obstacles)
 		const clear = roomToFire(run, sentinel, towards)
 		// Hold a useful firing distance, and give ground when crowded, unless
@@ -598,12 +619,14 @@ function advanceSentinel(run: Run, sentinel: Sentinel, dt: number) {
 export function laser(run: Run, sentinel: Sentinel) {
 	if (sentinel.state === 'burst') return 1
 	if (sentinel.state !== 'aim') return
-	return Math.min(1, (sentinel.timer * PACING[run.difficulty].rate) / AIM_TIME)
+	const rate = PACING[run.difficulty].rate * (sentinel.pace ?? 1)
+	return Math.min(1, (sentinel.timer * rate) / AIM_TIME)
 }
 
 export function advanceRobots(run: Run, dt: number) {
 	for (const robot of robots(run)) {
 		robot.velocity.copy(robot.position)
+		if (robot.wait) robot.wait = Math.max(0, robot.wait - dt)
 		if (robot.kind === 'hound') advanceHound(run, robot, dt)
 		else advanceSentinel(run, robot, dt)
 		robot.velocity.subVectors(robot.position, robot.velocity).divideScalar(dt)
@@ -666,7 +689,29 @@ function missing(robot: Robot, zone: Zone) {
 	return (zone === 'leftArm' || zone === 'rightArm') && robot.broken.has(zone)
 }
 
-/** The model supplies the live pose. Headless runs use the standing pose. */
+/** Every part of a robot that can be hit, in world space. The model supplies
+ * the live pose. Headless runs use the standing pose.
+ */
+export function volumes(robot: Robot) {
+	if (robot.kind === 'sentinel' && robot.targets)
+		return robot.targets.filter(({ zone }) => !missing(robot, zone))
+	const scale = robot.kind === 'hound' ? HOUND_SCALE : SENTINEL_SCALE
+	const sin = Math.sin(robot.yaw) * scale
+	const cos = Math.cos(robot.yaw) * scale
+	return SHAPES[robot.kind]
+		.filter(([, , , , , zone]) => !missing(robot, zone))
+		.map(([x, y, z, radius, damage, zone]) => ({
+			center: new Vector3(
+				robot.position.x + sin * z + cos * x,
+				robot.position.y + y * scale,
+				robot.position.z + cos * z - sin * x,
+			),
+			radius: radius * scale,
+			damage,
+			zone,
+		}))
+}
+
 export function strike(
 	robot: Robot,
 	ray: Ray,
@@ -674,33 +719,15 @@ export function strike(
 	let distance = Infinity
 	let damage = 0
 	let zone: Zone = 'chest'
-	function check(radius: number, value: number, part: Zone) {
-		if (missing(robot, part)) return
-		sphere.radius = radius
-		if (!ray.intersectSphere(sphere, contact)) return
+	for (const target of volumes(robot)) {
+		sphere.center.copy(target.center)
+		sphere.radius = target.radius
+		if (!ray.intersectSphere(sphere, contact)) continue
 		const range = contact.distanceTo(ray.origin)
-		if (range >= distance) return
+		if (range >= distance) continue
 		distance = range
-		damage = value
-		zone = part
-	}
-	if (robot.kind === 'sentinel' && robot.targets) {
-		for (const target of robot.targets) {
-			sphere.center.copy(target.center)
-			check(target.radius, target.damage, target.zone)
-		}
-	} else {
-		const scale = robot.kind === 'hound' ? HOUND_SCALE : SENTINEL_SCALE
-		const sin = Math.sin(robot.yaw) * scale
-		const cos = Math.cos(robot.yaw) * scale
-		for (const [x, y, z, radius, value, part] of SHAPES[robot.kind]) {
-			sphere.center.set(
-				robot.position.x + sin * z + cos * x,
-				robot.position.y + y * scale,
-				robot.position.z + cos * z - sin * x,
-			)
-			check(radius * scale, value, part)
-		}
+		damage = target.damage
+		zone = target.zone
 	}
 	return { distance, damage, zone }
 }

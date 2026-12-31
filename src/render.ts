@@ -14,7 +14,7 @@ import { bend, widen } from './lens.ts'
 import { makeMotes } from './motes.ts'
 import { makeOptics } from './optics.ts'
 import { finishTextures } from './materials.ts'
-import { type Run, MAX_DRONES } from './simulation.ts'
+import { type Run, MAX_DRONES, SHOTGUN } from './simulation.ts'
 
 /** Reports how much is ready, from 0 to 1, and lets the page repaint. */
 type Progress = (share: number) => Promise<void>
@@ -23,6 +23,8 @@ export async function makeView(
 	canvas: HTMLCanvasElement,
 	hideGun = false,
 	progress: Progress = async () => {},
+	// A wave contains at most two hounds and one sentinel.
+	crowd = { drone: MAX_DRONES, hound: 2, sentinel: 1 },
 ) {
 	const renderer = new T.WebGLRenderer({
 		canvas,
@@ -39,16 +41,16 @@ export async function makeView(
 	camera.rotation.order = 'YXZ'
 	const depot = await makeDepot(scene, (share) => void progress(share * 0.2))
 	await progress(0.25)
-	const drones = Array.from({ length: MAX_DRONES }, () => makeDrone())
+	const drones = Array.from({ length: crowd.drone }, () => makeDrone())
 	for (const drone of drones) {
 		drone.body.visible = false
 		scene.add(drone.body)
 	}
-	// A wave contains at most two hounds and one sentinel. Detached meshes
-	// are independent, so each rig can return to the pool on the next frame.
+	// Detached meshes are independent, so each rig can return to the pool on
+	// the next frame.
 	const pools = {
-		hound: [makeHound(), makeHound()],
-		sentinel: [makeSentinel()],
+		hound: Array.from({ length: crowd.hound }, makeHound),
+		sentinel: Array.from({ length: crowd.sentinel }, makeSentinel),
 	}
 	await progress(0.45)
 	const bodies = new Map<
@@ -80,6 +82,14 @@ export async function makeView(
 	const discharge = makeDischarge(scene, gun, hull)
 	const grip = new T.Group()
 	grip.add(gun)
+	/** Another gun shown in place of the shotgun. It follows the same motion. */
+	let held: T.Object3D | undefined
+	function hold(model?: T.Object3D) {
+		held?.removeFromParent()
+		held = model
+		gun.visible = !model
+		if (model) grip.add(model)
+	}
 	const rim = depot.sun.clone()
 	// Both passes use the same world-space shadow. Updating it with the gun
 	// alone would erase the skylights and leave the weapon in full sun.
@@ -413,8 +423,11 @@ export async function makeView(
 		drawRobots(run, dt)
 		const clatter = debris.update(dt)
 		blast.update(dt, camera, run.obstacles)
-		const shot = 0.78 - run.cooldown
-		const kick = Math.exp(-shot * 15) * run.cooldown
+		const { cooldown, recoil: push } = run.weapon
+		// The shotgun's motion, squeezed into the time this gun takes to cycle.
+		const pace = SHOTGUN.cooldown / cooldown
+		const shot = (cooldown - run.cooldown) * pace
+		const kick = Math.exp(-shot * 15) * run.cooldown * pace * push
 		gun.position.set(
 			(0.18 + Math.sin(stride) * 0.007) * (1 - aim),
 			-0.207 + aim * 0.115 + Math.cos(stride * 2) * 0.004 * (1 - aim),
@@ -431,6 +444,8 @@ export async function makeView(
 		pump.position.z =
 			0.119 * Math.sin(Math.PI * T.MathUtils.clamp((shot - 0.24) / 0.38, 0, 1))
 		poseReload(run, dt)
+		held?.position.copy(gun.position)
+		held?.quaternion.copy(gun.quaternion)
 		grip.position.copy(camera.position)
 		grip.quaternion.copy(camera.quaternion)
 		sightCamera.position.copy(camera.position)
@@ -459,9 +474,15 @@ export async function makeView(
 		camera,
 		draw,
 		explode,
+		hold,
 		locate,
+		look: optics.look,
+		renderer,
 		rifle: blast.shot,
 		scatter: blast.scatter,
+		scene,
+		/** The sun lights the depot, and a copy lights the gun. */
+		suns: [depot.sun, rim],
 		setBodycam,
 		thud,
 		wound,
