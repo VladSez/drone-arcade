@@ -59,13 +59,13 @@ The title artwork was generated for this project. The playable scene, drone, rob
 
 With the dev server running, open the [playground](http://127.0.0.1:5194/scripts/playground.html) to try weapons, enemies and graphics in the real depot. It uses the game's own simulation, renderer and sounds. It is not part of the published game.
 
-- **Weapon:** switch guns and change pellets, spread, damage, fire rate, capacity and recoil while you shoot. The top left shows what the last shot did. Copy stats gives you the numbers to paste into the code.
+- **Weapon:** change the shotgun's pellets, spread, damage, fire rate, capacity and recoil while you shoot. The top left shows what the last shot did. Copy stats gives you the numbers to paste into the code.
 - **Enemies:** spawn a drone, hound or sentinel ahead of you with 1, 2 and 3. Change their health, speed and damage, or freeze them as targets. They wait 10 seconds before they attack, which you can change. A drone always goes down in one hit.
 - **Models:** stand a new model on the floor and turn it in the game's light.
 - **Graphics:** change light, bloom, light shafts, grain and other effects. Hold C to compare with the game's current look.
 - **World:** slow time down, fly, or show the areas that can be hit.
 
-Add your own weapons and models to `scripts/experiments.ts`. The page reloads when you save and keeps your position, placed models and changed settings until you close the tab. To put a weapon in the game, move its stats to `src/simulation.ts` and pass them to `startRun`. Its model and sound need wiring into `src/main.ts`. A new kind of enemy needs its behaviour in `src/ground.ts`. Test its model here first.
+Add your own weapons and models to `scripts/experiments.ts`. With more than one weapon, Q switches between them. The page reloads when you save and keeps your position, placed models and changed settings until you close the tab. To put a weapon in the game, move its stats to `src/simulation.ts` and pass them to `startRun`. Its model and sound need wiring into `src/main.ts`. A new kind of enemy needs its behaviour in `src/ground.ts`. Test its model here first.
 
 ## Rendering study
 

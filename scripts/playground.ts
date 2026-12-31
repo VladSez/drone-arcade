@@ -196,16 +196,15 @@ function choice(
 ) {
 	const select = document.createElement('select')
 	for (const option of options) select.add(new Option(option))
+	// A saved name may have been renamed or removed in the code since.
+	if (!options.includes(String(saved.values[key]))) delete saved.values[key]
 	return control(
 		parent,
 		key,
 		title,
 		select,
 		() => select.value,
-		(value) => {
-			// A saved name may have been renamed in the code since.
-			select.value = options.includes(value) ? value : options[0]
-		},
+		(value) => (select.value = value),
 		options[0],
 		() => apply(select.value),
 	)
@@ -299,7 +298,7 @@ toggle(weaponPanel, 'skipReload', 'Never reload', false, (on) => {
 	skipReload = on
 })
 const weaponButton = buttons(weaponPanel)
-weaponButton('Next weapon', nextWeapon, 'Q')
+if (weapons.length > 1) weaponButton('Next weapon', nextWeapon, 'Q')
 weaponButton('Reset', () => statControls.forEach(({ reset }) => reset()))
 const copyStats = weaponButton('Copy stats', () => void copy(copyStats, stats))
 function nextWeapon() {
