@@ -1,7 +1,7 @@
 import * as T from 'three'
 import { makeGlove } from './glove.ts'
 import type { makeShotgun } from './shotgun.ts'
-import { LOAD_TIME, type Run } from './simulation.ts'
+import type { Run } from './simulation.ts'
 
 const { smoothstep, lerp } = T.MathUtils
 const PORT = new T.Vector3(0, -0.071, -0.022)
@@ -91,7 +91,7 @@ export function makeReload({
 		}
 		lastTime = run.time
 		const active = run.reload > 0
-		const t = active ? 1 - run.reload / LOAD_TIME : 0
+		const t = active ? 1 - run.reload / run.weapon.loadTime : 0
 		if (active) {
 			// Keep the same round in hand if the player picks up ammo mid-stroke.
 			if (!previousReload || run.reload > previousReload) {

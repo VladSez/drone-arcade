@@ -43,6 +43,7 @@ const FINISH = `
 	uniform sampler2D frame,depthMap,weapon,weaponDepth,shafts;
 	uniform vec2 pixel;
 	uniform mat4 inverseProjection,inverseSight;
+	uniform float shaftLight,contactShade;
 	float noise(vec2 p){return fract(52.982*fract(dot(p,vec2(.06711056,.00583715))));}
 	vec3 unproject(sampler2D depth,mat4 proj,vec2 uv){
 		vec4 pos=proj*vec4(uv*2.-1.,texture2D(depth,uv).r*2.-1.,1.);
@@ -64,7 +65,7 @@ const FINISH = `
 			sum+=max(0.,dot(normal,diff)/len-.11)*(1.-smoothstep(.0,radius,len));
 			offset=mat2(-.737,.675,-.675,-.737)*offset;
 		}
-		return max(.29,1.-sum*.195);
+		return max(.29,1.-sum*contactShade);
 	}
 	void main(){
 		vec4 foreground=texture2D(weapon,coord);
@@ -83,7 +84,7 @@ const FINISH = `
 				air+=s.rgb*w;
 				total+=w;
 			}
-			color+=air/total;
+			color+=shaftLight*air/total;
 			// The resolved foreground already includes sample coverage.
 			color=foreground.rgb+color*(1.-foreground.a);
 		}
@@ -95,7 +96,7 @@ const FILM = `
 	uniform sampler2D image,blood;
 	uniform vec2 pixel;
 	uniform vec4 wound;
-	uniform float mirror,bodycam;
+	uniform float mirror,bodycam,bloom,saturation,vignette,grainAmount;
 	float luma(vec3 c){return dot(c,vec3(.2126,.7152,.0722));}
 	vec3 lens(vec2 uv,float level){
 		return max(textureLod(image,uv,level).rgb-vec3(.47),vec3(0.));
@@ -137,11 +138,11 @@ const FILM = `
 		float strength=smoothstep(.04,.44,length(axis));
 		vec2 shift=pixel*.58*axis/max(length(axis),.0001);
 		c=mix(c,.5*(texture2D(image,at-shift).rgb+texture2D(image,at+shift).rgb),strength*.71);
-		c+=.063*lens(seen,2.)+.07*lens(seen,3.65)+.084*lens(seen,5.1)+.12*lens(seen,6.7);
+		c+=bloom*(.063*lens(seen,2.)+.07*lens(seen,3.65)+.084*lens(seen,5.1)+.12*lens(seen,6.7));
 		float grain=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
-		c=mix(vec3(luma(c)),c,.89);
+		c=mix(vec3(luma(c)),c,saturation);
 		c*=mix(vec3(.86,1.015,1.11),vec3(1.055,1.,.93),smoothstep(.035,.55,luma(c)));
-		c*=1.-.91*dot(coord-.5,coord-.5);
+		c*=1.-vignette*dot(coord-.5,coord-.5);
 		float rim=smoothstep(.2,.78,length((coord-.5)*vec2(1.08,1.16)));
 		float red=clamp(rim*(wound.z*1.25+wound.w*.8)+wound.z*wound.z*.42,0.,.94);
 		c=mix(c,vec3(luma(c)*1.15+.035,luma(c)*.035,luma(c)*.022),red);
@@ -160,7 +161,7 @@ const FILM = `
 		gl_FragColor=vec4(max(c,vec3(0.)),1.);
 		#include <tonemapping_fragment>
 		#include <colorspace_fragment>
-		gl_FragColor.rgb+=(grain-.5)*.026;
+		gl_FragColor.rgb+=(grain-.5)*grainAmount;
 	}`
 
 function hdrTarget() {
@@ -198,6 +199,15 @@ export function makeOptics(
 	const pixel = new T.Vector2()
 	const scene = new T.Scene()
 	const shadowDepth: T.IUniform<T.DepthTexture | null> = { value: null }
+	/** The grade, as numbers the playground can change while the game runs. */
+	const look = {
+		bloom: { value: 1 },
+		shaftLight: { value: 1 },
+		contactShade: { value: 0.195 },
+		saturation: { value: 0.89 },
+		vignette: { value: 0.91 },
+		grainAmount: { value: 0.026 },
+	}
 	const uniforms = {
 		frame: { value: target.texture },
 		depthMap: { value: target.depthTexture },
@@ -213,6 +223,7 @@ export function makeOptics(
 		sunDirection: { value: sun.position.clone().normalize() },
 		shadowDepth,
 		bodycam: { value: 0 },
+		...look,
 		...gore,
 	}
 	function pass(fragmentShader: string) {
@@ -253,5 +264,5 @@ export function makeOptics(
 		renderer.setRenderTarget(null)
 		renderer.render(scene, camera)
 	}
-	return { target, gun, resize, present, uniforms }
+	return { target, gun, resize, present, uniforms, look }
 }

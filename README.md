@@ -55,6 +55,18 @@ On Normal, you have five shells loaded and seven spare. Three drone hits are fat
 
 The title artwork was generated for this project. The playable scene, drone, robots and shotgun use original Three.js geometry. Sound effects play the WAV recordings in `sounds/`, named as in [`sounds/PROMPTS.md`](sounds/PROMPTS.md), with a different take each time where there are several. Enemies are heard from where they are, best on headphones: in front, behind or above, muffled behind crates, with the echo of the hall. `src/spatial.ts` does the positioning and `src/audio.ts` holds the sounds and their volumes. Most sounds without a recording are synthesized with Web Audio. An original industrial score in `sounds/combat-loop.mp3` plays continuously throughout each run, including breaks between waves. Textures are [CC0 Poly Haven materials](https://polyhaven.com/license) from the local asset library, including [weathered planks](https://polyhaven.com/a/weathered_planks), [green metal](https://polyhaven.com/a/green_metal_rust), [concrete layers](https://polyhaven.com/a/concrete_layers_02) and [damaged concrete](https://polyhaven.com/a/concrete_floor_damaged_01). Anton and IBM Plex Mono are bundled through Fontsource.
 
+## Playground
+
+With the dev server running, open the [playground](http://127.0.0.1:5194/scripts/playground.html) to try weapons, enemies and graphics in the real depot. It uses the game's own simulation, renderer and sounds. It is not part of the published game.
+
+- **Weapon:** switch guns and change pellets, spread, damage, fire rate, capacity and recoil while you shoot. The top left shows what the last shot did. Copy stats gives you the numbers to paste into the code.
+- **Enemies:** spawn a drone, hound or sentinel ahead of you with 1, 2 and 3. Change their health, speed and damage, or freeze them as targets. They wait 10 seconds before they attack, which you can change. A drone always goes down in one hit.
+- **Models:** stand a new model on the floor and turn it in the game's light.
+- **Graphics:** change light, bloom, light shafts, grain and other effects. Hold C to compare with the game's current look.
+- **World:** slow time down, fly, or show the areas that can be hit.
+
+Add your own weapons and models to `scripts/experiments.ts`. The page reloads when you save and keeps your position, placed models and changed settings until you close the tab. To put a weapon in the game, move its stats to `src/simulation.ts` and pass them to `startRun`. Its model and sound need wiring into `src/main.ts`. A new kind of enemy needs its behaviour in `src/ground.ts`. Test its model here first.
+
 ## Rendering study
 
 With the dev server running, open the [fixed camera](http://127.0.0.1:5194/scripts/study.html), [close pass](http://127.0.0.1:5194/scripts/study.html?view=near), [iron sights](http://127.0.0.1:5194/scripts/study.html?view=aim) or [sunlit bay](http://127.0.0.1:5194/scripts/study.html?view=bay). These are staged poses drawn by the game renderer without the HUD. Add `&export` to a view URL to save a JPEG of the drawing buffer. The [timing view](http://127.0.0.1:5194/scripts/study.html?view=timing) reports a short moving-camera sample in the tab title. It uses a single drone and excludes the HUD and gameplay simulation.

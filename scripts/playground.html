@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<title>Dead Air • Playground</title>
+		<meta charset="UTF-8" />
+		<meta name="color-scheme" content="dark" />
+		<link rel="icon" href="data:," />
+		<link rel="stylesheet" href="../src/style.css" />
+		<link rel="stylesheet" href="./playground.css" />
+	</head>
+	<body>
+		<canvas id="world" aria-label="Depot 07"></canvas>
+		<div id="reticle"></div>
+		<div id="readout">
+			<div id="performance"></div>
+			<div id="player"></div>
+			<div id="shot"></div>
+		</div>
+		<p id="help">
+			Click the depot to look around. Esc brings the pointer back.
+		</p>
+		<aside id="panel" aria-label="Playground settings">
+			<p id="loading">Loading depot</p>
+		</aside>
+		<script type="module" src="./playground.ts"></script>
+	</body>
+</html>
