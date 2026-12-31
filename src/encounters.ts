@@ -34,6 +34,29 @@ export type Encounter = {
 	distance: number
 }
 
+const MOVEMENT_KEYS = new Set([
+	'KeyW',
+	'KeyA',
+	'KeyS',
+	'KeyD',
+	'ShiftLeft',
+	'ShiftRight',
+	'ArrowUp',
+	'ArrowDown',
+	'ArrowLeft',
+	'ArrowRight',
+])
+
+/** Keyup still runs during the freeze, so only controls held at dismissal carry over. */
+export function encounterKeyDown(
+	keys: Set<string>,
+	{ code, repeat }: Pick<KeyboardEvent, 'code' | 'repeat'>,
+) {
+	if (repeat) return
+	if (code === 'Space') return 'dismiss'
+	if (MOVEMENT_KEYS.has(code)) keys.add(code)
+}
+
 /** Pick the nearest new threat whose eye or head is visible through the player's lens. */
 export function firstEncounter(
 	run: Run,

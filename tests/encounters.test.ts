@@ -1,7 +1,11 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { PerspectiveCamera, Vector3 } from 'three'
-import { encounterCamera, firstEncounter } from '../src/encounters.ts'
+import {
+	encounterCamera,
+	encounterKeyDown,
+	firstEncounter,
+} from '../src/encounters.ts'
 import { type Enemy, type Robot, drop } from '../src/ground.ts'
 import { type Drone, startRun, update } from '../src/simulation.ts'
 
@@ -21,6 +25,39 @@ function scene() {
 	}
 	return { run, camera, seen, check }
 }
+
+test('a sidestep held during the card survives Space dismissal without a second press', () => {
+	const keys = new Set<string>()
+	assert.equal(
+		encounterKeyDown(keys, { code: 'KeyD', repeat: false }),
+		undefined,
+	)
+	assert.equal(
+		encounterKeyDown(keys, { code: 'Space', repeat: false }),
+		'dismiss',
+	)
+	assert.deepEqual(keys, new Set(['KeyD']))
+})
+
+test('the card keeps held sprint and look controls without queuing actions', () => {
+	const keys = new Set<string>()
+	for (const code of [
+		'ShiftLeft',
+		'KeyW',
+		'ArrowRight',
+		'KeyE',
+		'KeyJ',
+		'KeyR',
+		'Enter',
+	]) {
+		assert.equal(encounterKeyDown(keys, { code, repeat: false }), undefined)
+	}
+	assert.equal(
+		encounterKeyDown(keys, { code: 'Space', repeat: true }),
+		undefined,
+	)
+	assert.deepEqual(keys, new Set(['ShiftLeft', 'KeyW', 'ArrowRight']))
+})
 
 test('the first drone approaches before its introduction and leaves time to dodge', () => {
 	const { run, seen, check } = scene()

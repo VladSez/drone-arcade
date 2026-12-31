@@ -20,7 +20,12 @@ import {
 	update,
 } from './simulation.ts'
 import { type Enemy, HOUND_SCALE, SENTINEL_SCALE, robots } from './ground.ts'
-import { type Encounter, ENCOUNTERS, firstEncounter } from './encounters.ts'
+import {
+	type Encounter,
+	ENCOUNTERS,
+	encounterKeyDown,
+	firstEncounter,
+} from './encounters.ts'
 import {
 	burst,
 	enableSound,
@@ -411,7 +416,7 @@ async function boot(world: HTMLCanvasElement, button: HTMLButtonElement) {
 		if (guide?.open) return
 		if (isIntroduction(state)) {
 			event.preventDefault()
-			if (!event.repeat && event.code === 'Space') resume.click()
+			if (encounterKeyDown(keys, event) === 'dismiss') resume.click()
 			return
 		}
 		if (event.repeat) return
